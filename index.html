@@ -62,7 +62,7 @@
     const { data: profil, error } = await db.from('profils').select('nom, role, bloque').eq('id', session.user.id).single();
     if (error || !profil) {
       await db.auth.signOut();
-      $('msg-erreur').textContent = '      $('msg-erreur').textContent = 'Erreur : ' + (error ? error.code + ' ' + error.message : 'aucun profil renvoye');';
+      $('msg-erreur').textContent =  $('msg-erreur').textContent = 'Erreur : ' + (error ? error.code + ' ' + error.message : 'aucun profil renvoye');
       return;
     }
     if (profil.bloque) {
