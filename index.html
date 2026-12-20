@@ -2,96 +2,840 @@
 <html lang="fr">
 <head>
 <meta charset="utf-8">
+<script src="config.js"></script>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Crousti King">
-<meta name="theme-color" content="#1b7f5c">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="theme-color" content="#111111">
 <title>Crousti King</title>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <style>
-  * { box-sizing: border-box; }
-  body { margin: 0; font-family: -apple-system, Helvetica, Arial, sans-serif; background: #f3f6f4; color: #1d2b25; }
-  .page { max-width: 480px; margin: 0 auto; padding: 24px 16px; }
-  h1 { color: #1b7f5c; font-size: 26px; text-align: center; }
-  .carte { background: #fff; border-radius: 14px; padding: 20px; box-shadow: 0 2px 8px rgba(0,0,0,.08); }
-  label { display: block; margin: 14px 0 6px; font-weight: 600; }
-  input { width: 100%; padding: 14px; font-size: 17px; border: 1px solid #c7d3cd; border-radius: 10px; }
-  button { width: 100%; margin-top: 20px; padding: 15px; font-size: 18px; font-weight: 600; color: #fff; background: #1b7f5c; border: 0; border-radius: 10px; }
-  button.gris { background: #6b7b73; }
-  .erreur { color: #b3261e; margin-top: 14px; text-align: center; }
-  .cache { display: none; }
+:root { --j:#FFC400; --n:#111; --b:#fff; --g:#5d5d5d; --l:#f3f3f3; --vert:#14803c; --rouge:#d32f2f; }
+* { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+html, body { margin:0; background:#fff; color:var(--n); font-family:-apple-system,"SF Pro Text",Helvetica,Arial,sans-serif; -webkit-text-size-adjust:100%; }
+button, input, select, textarea { font-family:inherit; touch-action:manipulation; }
+#app { max-width:520px; margin:0 auto; min-height:100vh; padding-bottom:calc(48px + env(safe-area-inset-bottom)); }
+.haut { background:var(--n); color:#fff; padding:calc(12px + env(safe-area-inset-top)) 18px 18px; border-bottom:5px solid var(--j); }
+.haut .ligne { display:flex; justify-content:space-between; align-items:center; min-height:34px; }
+.haut h1 { margin:8px 0 2px; font-size:28px; line-height:1.15; }
+.haut .sous { color:#d6d6d6; font-size:15px; }
+.lien { background:none; border:0; color:var(--j); font-weight:700; font-size:17px; padding:6px 0; }
+.contenu { padding:16px; }
+.carte { display:block; width:100%; text-align:left; background:#fff; color:var(--n); border:2px solid var(--n); border-radius:18px; padding:16px; margin:0 0 14px; font-size:16px; }
+.lien-carte { display:flex; align-items:center; gap:14px; cursor:pointer; }
+.ico { flex:none; width:62px; height:62px; border-radius:16px; background:var(--j); display:flex; align-items:center; justify-content:center; font-size:30px; }
+.txt { display:flex; flex-direction:column; gap:6px; align-items:flex-start; }
+.txt b, .carte b { font-size:21px; }
+.sous2 { color:var(--g); font-size:16px; }
+.badge { display:inline-block; padding:9px 18px; border-radius:14px; font-weight:800; font-size:16px; background:var(--j); color:var(--n); }
+.badge.vert { background:var(--vert); color:#fff; }
+.badge.rouge { background:var(--rouge); color:#fff; }
+.badge.noir { background:var(--n); color:#fff; }
+.btn { display:block; width:100%; padding:18px; margin:0 0 14px; border:2px solid var(--n); border-radius:18px; background:var(--j); color:var(--n); font-size:19px; font-weight:800; text-align:center; }
+.btn.clair { background:#fff; }
+.btn.noir { background:var(--n); color:var(--j); }
+.btn:disabled { opacity:.5; }
+.mini { border:2px solid var(--n); background:#fff; color:var(--n); border-radius:12px; padding:8px 14px; font-size:15px; font-weight:700; }
+.mini.rouge, .retirer { color:var(--rouge); border-color:var(--rouge); }
+.retirer { background:none; border:0; font-weight:800; font-size:17px; padding:8px 0 8px 12px; }
+.rang { display:flex; flex-wrap:wrap; gap:10px; align-items:center; margin-top:10px; }
+.sect { font-size:14px; letter-spacing:.12em; text-transform:uppercase; color:var(--g); margin:26px 0 10px; }
+.vide { color:var(--g); text-align:center; padding:18px 0; }
+.progres { height:16px; border-radius:10px; background:#e9e9e9; overflow:hidden; margin-top:12px; border:2px solid var(--n); }
+.progres i { display:block; height:100%; background:var(--j); }
+.grand { font-size:24px; font-weight:800; }
+.ligne-edit { display:flex; justify-content:space-between; align-items:center; gap:8px; }
+.ligne-edit .infos { flex:1; text-align:left; background:none; border:0; padding:0; color:inherit; font-size:16px; }
+.chips { display:flex; flex-wrap:wrap; gap:10px; margin-bottom:12px; }
+.chip { display:inline-flex; align-items:center; gap:8px; border:2px solid var(--n); border-radius:999px; padding:10px 18px; background:#fff; color:var(--n); font-weight:800; font-size:17px; }
+.chip.actif { background:var(--n); color:var(--j); }
+.chip .x { background:none; border:0; font-size:20px; font-weight:800; padding:0 0 0 4px; color:inherit; }
+.aff { text-align:center; font-size:64px; font-weight:800; margin:18px 0 22px; min-height:80px; }
+.pave { display:grid; grid-template-columns:repeat(3,1fr); gap:12px; margin-bottom:12px; }
+.touche { height:74px; font-size:32px; font-weight:700; border:2px solid var(--n); border-radius:18px; background:#fff; color:var(--n); }
+.touche:active { background:var(--j); }
+label { display:block; font-weight:800; margin:16px 0 6px; }
+input, select, textarea { width:100%; padding:14px; font-size:17px; border:2px solid var(--n); border-radius:14px; background:#fff; color:var(--n); }
+textarea { min-height:80px; }
+.choix { display:flex; flex-wrap:wrap; gap:10px; }
+.erreur { color:var(--rouge); font-weight:700; margin-top:12px; text-align:center; }
+.charge { text-align:center; padding:80px 20px; color:var(--g); font-size:18px; }
+.pied { text-align:center; color:var(--g); margin-top:26px; }
+.pied button { background:none; border:0; color:var(--n); text-decoration:underline; font-size:16px; font-weight:700; }
+.voile { position:fixed; inset:0; background:rgba(0,0,0,.6); display:flex; align-items:flex-end; justify-content:center; z-index:50; }
+.fenetre { background:#fff; width:100%; max-width:520px; max-height:92vh; overflow:auto; border-radius:24px 24px 0 0; padding:22px 18px calc(24px + env(safe-area-inset-bottom)); border-top:6px solid var(--j); }
+.fenetre h2 { margin:0 0 10px; font-size:24px; }
+.fenetre p { font-size:17px; line-height:1.4; }
+.fenetre img { width:100%; border-radius:12px; }
+table { width:100%; border-collapse:collapse; font-size:13px; margin-bottom:10px; }
+th, td { border:1px solid #999; padding:5px 6px; text-align:left; vertical-align:top; }
+th { background:var(--j); color:var(--n); }
+.rouge-t { color:var(--rouge); font-weight:800; }
+.dossier h3 { margin:22px 0 6px; }
+.tabw { overflow-x:auto; -webkit-overflow-scrolling:touch; }
+@media print {
+  .haut .ligne, .btn, .mini, .noprint, .pied { display:none !important; }
+  .haut { background:#fff; color:#000; border-bottom:3px solid #000; padding-top:0; }
+  .haut .sous { color:#000; }
+  #app { max-width:none; }
+  th { background:#ddd !important; -webkit-print-color-adjust:exact; }
+}
 </style>
 </head>
 <body>
-<div class="page">
-  <h1>Crousti King</h1>
-
-  <div id="ecran-connexion" class="carte">
-    <label for="email">Adresse mail</label>
-    <input id="email" type="email" autocomplete="username" autocapitalize="none">
-    <label for="mdp">Mot de passe</label>
-    <input id="mdp" type="password" autocomplete="current-password">
-    <button id="btn-connexion">Se connecter</button>
-    <div id="msg-erreur" class="erreur"></div>
-  </div>
-
-  <div id="ecran-accueil" class="carte cache">
-    <p id="bienvenue"></p>
-    <p id="role-info"></p>
-    <button id="btn-deconnexion" class="gris">Se déconnecter</button>
-  </div>
-</div>
+<div id="app"></div>
+<div id="modal"></div>
 
 <script>
-  // A REMPLACER par les valeurs de ton projet Supabase
-  const SUPABASE_URL = 'https://epswzcxeqxwkbpncwmuw.supabase.co';
-  const SUPABASE_KEY = 'sb_publishable_Px6ykG9Ve-RHL_z4NyHtYg_UtSZDoX6';
+'use strict';
+const $app = document.getElementById('app');
+const $modal = document.getElementById('modal');
+let db = null, dbInscription = null;
+const S = { profil:null, restos:[], rid:null, vue:'accueil', p:{}, clavier:'', dlc:{}, conf:true, cache:{}, suite:null };
+const V = {}, ACT = {};
 
-  const db = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
-  const $ = (id) => document.getElementById(id);
+/* ---------------- utilitaires ---------------- */
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]));
+const pad = n => String(n).padStart(2, '0');
+const jourStr = (d = new Date()) => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+const hhmm = d => pad(d.getHours()) + ':' + pad(d.getMinutes());
+const ajouteJours = (j, n) => { const [y, m, d] = j.split('-').map(Number); return jourStr(new Date(y, m - 1, d + n)); };
+const dateFr = j => { const [y, m, d] = j.split('-').map(Number); return pad(d) + '/' + pad(m) + '/' + y; };
+const dateHeure = iso => { const d = new Date(iso); return pad(d.getDate()) + '/' + pad(d.getMonth() + 1) + ' à ' + hhmm(d); };
+const heureDe = iso => hhmm(new Date(iso));
+const JOURS_SEMAINE = [[1,'lundi'],[2,'mardi'],[3,'mercredi'],[4,'jeudi'],[5,'vendredi'],[6,'samedi'],[0,'dimanche']];
+const num = t => (Math.round(Number(t) * 10) / 10).toString().replace('.', ',').replace('-', '−');
+const deg = t => num(t) + ' °C';
+function attendu(f) {
+  const mn = Number(f.temp_min), mx = Number(f.temp_max);
+  if (mn <= -40) return deg(mx) + ' ou moins';
+  if (mx >= 100) return deg(mn) + ' ou plus';
+  return num(mn) + ' à ' + deg(mx);
+}
+const dansPlage = (f, t) => t >= Number(f.temp_min) && t <= Number(f.temp_max);
+const nomDe = x => (x && x.profils && x.profils.nom) || '';
+const resto = () => S.restos.find(r => r.id === S.rid);
+const estSuper = () => !!S.profil && S.profil.role === 'super_admin';
+const estAdmin = () => estSuper() || (!!resto() && resto().role === 'admin');
+const val = id => { const e = document.getElementById(id); return e ? e.value : ''; };
+const memo = (k, v) => { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch (e) { return null; } };
 
-  const noms_roles = { super_admin: 'Super administrateur', admin: 'Administrateur', employe: 'Employé' };
+function modal(html) { $modal.innerHTML = '<div class="voile" data-a="fermer-voile"><div class="fenetre">' + html + '</div></div>'; }
+function fermer() { $modal.innerHTML = ''; }
+function alerte(titre, msg) { modal('<h2>' + esc(titre) + '</h2><p>' + esc(msg) + '</p><button class="btn" data-a="fermer">OK</button>'); }
+const erreur = e => alerte('Erreur', (e && e.message) ? e.message : String(e));
 
-  async function afficherSelonSession() {
-    const { data: { session } } = await db.auth.getSession();
-    if (!session) {
-      $('ecran-connexion').classList.remove('cache');
-      $('ecran-accueil').classList.add('cache');
-      return;
-    }
-    const { data: profil, error } = await db.from('profils').select('nom, role, bloque').eq('id', session.user.id).single();
-    if (error || !profil) {
-      await db.auth.signOut();
-      $('msg-erreur').textContent =  $('msg-erreur').textContent = 'Erreur : ' + (error ? error.code + ' ' + error.message : 'aucun profil renvoye');
-      return;
-    }
-    if (profil.bloque) {
-      await db.auth.signOut();
-      $('msg-erreur').textContent = 'Ton accès est bloqué.';
-      return;
-    }
-    $('bienvenue').textContent = 'Bonjour ' + profil.nom + ' !';
-    $('role-info').textContent = 'Rôle : ' + (noms_roles[profil.role] || profil.role);
-    $('ecran-connexion').classList.add('cache');
-    $('ecran-accueil').classList.remove('cache');
+function entete(titre, sous, o = {}) {
+  return '<header class="haut"><div class="ligne">' +
+    (o.retour ? '<button class="lien" data-a="retour">‹ Retour</button>' : '<span></span>') +
+    '<span>' + (o.droite || '') + '</span></div><h1>' + esc(titre) + '</h1>' +
+    (sous ? '<div class="sous">' + esc(sous) + '</div>' : '') + '</header>';
+}
+const page = (haut, corps) => haut + '<main class="contenu">' + corps + '</main>';
+const badge = (txt, cl) => '<span class="badge ' + (cl || '') + '">' + esc(txt) + '</span>';
+const sect = t => '<h3 class="sect">' + esc(t) + '</h3>';
+const bouton = (txt, act, extra = '', cl = '') => '<button class="btn ' + cl + '" data-a="' + act + '" ' + extra + '>' + esc(txt) + '</button>';
+
+/* ---------------- navigation ---------------- */
+const RETOUR = { clavier:'temperatures', 'reception-form':'receptions', 'dlc-form':'dlc', demande:'reglages' };
+async function rendre(garder) {
+  const y = garder ? window.scrollY : 0;
+  if (!garder) $app.innerHTML = '<div class="charge">Chargement…</div>';
+  try { $app.innerHTML = await V[S.vue](S.p || {}); }
+  catch (e) {
+    $app.innerHTML = entete('Erreur', '', { retour: true }) + '<main class="contenu"><div class="carte">' + esc((e && e.message) || e) +
+      '</div>' + bouton('Réessayer', 'rafraichir') + '</main>';
   }
+  window.scrollTo(0, y);
+}
+const aller = (v, p) => { fermer(); S.vue = v; S.p = p || {}; return rendre(false); };
+const rafraichir = () => rendre(true);
 
-  $('btn-connexion').addEventListener('click', async () => {
-    $('msg-erreur').textContent = '';
-    const { error } = await db.auth.signInWithPassword({
-      email: $('email').value.trim(),
-      password: $('mdp').value
-    });
-    if (error) { $('msg-erreur').textContent = 'Mail ou mot de passe incorrect.'; return; }
-    afficherSelonSession();
-  });
+/* ---------------- chargement des donnees du jour ---------------- */
+async function chargerJour() {
+  const r = S.rid, J = jourStr(), il31 = ajouteJours(J, -31);
+  const debut = new Date(); debut.setHours(0, 0, 0, 0);
+  const rep = await Promise.all([
+    db.from('frigos').select('*').eq('restaurant_id', r).eq('actif', true).order('nom'),
+    db.from('heures_releve').select('*').eq('restaurant_id', r).order('heure'),
+    db.from('releves_temperature').select('*, profils(nom)').eq('restaurant_id', r).eq('jour', J).order('releve_le', { ascending: false }),
+    db.from('taches_nettoyage').select('*').eq('restaurant_id', r).eq('actif', true).order('zone').order('nom'),
+    db.from('nettoyages_valides').select('*, profils(nom)').eq('restaurant_id', r).gte('jour', il31).order('valide_le', { ascending: false }),
+    db.from('jours_fermeture').select('*').eq('restaurant_id', r),
+    db.from('fermetures_exceptionnelles').select('*').eq('restaurant_id', r),
+    db.from('dlc_produits').select('*').eq('restaurant_id', r).eq('termine', false).order('dlc'),
+    db.from('receptions').select('id').eq('restaurant_id', r).gte('recu_le', debut.toISOString())
+  ]);
+  for (const x of rep) if (x.error) throw x.error;
+  const [fr, he, re, ta, ne, fj, fe, dl, rc] = rep.map(x => x.data);
+  const heures = he.map(h => h.heure).sort();
+  const maintenant = hhmm(new Date());
+  let creneau = null;
+  if (heures.length) { creneau = heures[0]; for (const h of heures) if (h <= maintenant) creneau = h; }
+  const ferme = fj.some(x => x.jour === new Date().getDay()) || fe.some(x => x.date_debut <= J && J <= x.date_fin);
+  const parFrigo = {};
+  for (const x of re) if (x.creneau === creneau && !parFrigo[x.frigo_id]) parFrigo[x.frigo_id] = x;
+  const aFaire = fr.filter(f => !parFrigo[f.id]);
+  const taches = [];
+  for (const t of ta) {
+    const dern = ne.find(n => n.tache_id === t.id);
+    const fait = !!dern && dern.jour === J;
+    const fen = t.frequence === 'hebdomadaire' ? 7 : (t.frequence === 'mensuel' ? 30 : 0);
+    const due = fait || t.frequence === 'quotidien' || !dern || dern.jour <= ajouteJours(J, -fen);
+    if (due) taches.push({ t, fait, dern: fait ? dern : null });
+  }
+  return { J, fr, creneau, ferme, re, parFrigo, aFaire, taches, dl, nbRec: rc.length };
+}
 
-  $('btn-deconnexion').addEventListener('click', async () => {
+/* ---------------- ecrans de connexion ---------------- */
+function ecranSimple(titre, msg, boutons) {
+  $app.innerHTML = entete('Crousti King', '') + '<main class="contenu"><div class="carte"><b>' + esc(titre) + '</b><p class="sous2">' + esc(msg) + '</p></div>' + (boutons || '') + '</main>';
+}
+function ecranConfig() {
+  ecranSimple('Configuration manquante', 'Le fichier config.js est absent ou ses deux valeurs Supabase ne sont pas remplies.');
+}
+function ecranConnexion(msg) {
+  $app.innerHTML = entete('Crousti King', 'Registre d’hygiène') +
+    '<main class="contenu"><div class="carte">' +
+    '<label for="mail">Adresse mail</label><input id="mail" type="email" autocomplete="username" autocapitalize="none" autocorrect="off">' +
+    '<label for="mdp">Mot de passe</label><input id="mdp" type="password" autocomplete="current-password">' +
+    '<button class="btn" style="margin-top:22px" data-a="connexion">Se connecter</button>' +
+    '<div class="erreur" id="msg">' + esc(msg || '') + '</div></div></main>';
+}
+
+/* ---------------- demarrage ---------------- */
+async function chargerRestos() {
+  if (estSuper()) {
+    const { data, error } = await db.from('restaurants').select('*').order('nom');
+    if (error) throw error;
+    S.restos = data.map(r => Object.assign({}, r, { role: 'admin' }));
+  } else {
+    const { data, error } = await db.from('acces_restaurants').select('role, restaurants(id,nom,ville,bloque)').eq('profil_id', S.profil.id);
+    if (error) throw error;
+    S.restos = data.filter(x => x.restaurants).map(x => Object.assign({}, x.restaurants, { role: x.role })).sort((a, b) => a.nom.localeCompare(b.nom));
+  }
+  const utilisable = r => estSuper() || !r.bloque;
+  const prefere = S.restos.find(r => r.id === memo('rid') && utilisable(r));
+  S.rid = (prefere || S.restos.find(utilisable) || S.restos[0] || {}).id || null;
+  if (S.rid) memo('rid', S.rid);
+}
+
+async function demarrer(msg) {
+  if (typeof SUPABASE_URL === 'undefined' || typeof SUPABASE_KEY === 'undefined' || /^COLLER/.test(SUPABASE_URL) || /^COLLER/.test(SUPABASE_KEY)) return ecranConfig();
+  if (!db) db = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+  const { data: { session } } = await db.auth.getSession();
+  if (!session) return ecranConnexion(msg);
+  const { data: profil, error } = await db.from('profils').select('id,nom,role,bloque').eq('id', session.user.id).single();
+  if (error || !profil) {
     await db.auth.signOut();
-    afficherSelonSession();
-  });
+    return ecranConnexion('Compte introuvable. Contacte ton administrateur.' + (error ? ' (' + error.code + ')' : ''));
+  }
+  if (profil.bloque) { await db.auth.signOut(); return ecranConnexion('Ton accès est bloqué.'); }
+  S.profil = profil;
+  try { await chargerRestos(); } catch (e) { return ecranConnexion('Erreur : ' + e.message); }
+  if (!S.restos.length) {
+    if (estSuper()) return aller('super');
+    if (profil.role === 'admin') return aller('demande');
+    return ecranSimple('Aucun établissement', 'Ton compte n’est rattaché à aucun établissement. Contacte ton administrateur.',
+      '<button class="btn" data-a="deco">Se déconnecter</button>');
+  }
+  if (!estSuper() && resto().bloque) {
+    return ecranSimple('Accès bloqué', 'L’accès à cet établissement est suspendu. Contacte le support.',
+      (S.restos.length > 1 ? '<button class="btn" data-a="changer">Changer d’établissement</button>' : '') + '<button class="btn clair" data-a="deco">Se déconnecter</button>');
+  }
+  return aller('accueil');
+}
 
-  afficherSelonSession();
+/* ---------------- accueil ---------------- */
+V.accueil = async () => {
+  const D = await chargerJour();
+  const total = D.ferme ? 0 : D.fr.length + D.taches.length;
+  const fait = D.ferme ? 0 : (D.fr.length - D.aFaire.length) + D.taches.filter(x => x.fait).length;
+  const pct = total ? Math.round(100 * fait / total) : 0;
+  const dlcAuj = D.dl.filter(x => x.dlc === D.J).length;
+  const dlcPer = D.dl.filter(x => x.dlc < D.J).length;
+  const netAFaire = D.taches.filter(x => !x.fait).length;
+  const dateLongue = new Date().toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' });
+  const carte = (ico, titre, sous, bdg, v) =>
+    '<button class="carte lien-carte" data-a="aller" data-v="' + v + '"><span class="ico">' + ico + '</span><span class="txt"><b>' + esc(titre) +
+    '</b><span class="sous2">' + esc(sous) + '</span>' + (bdg || '') + '</span></button>';
+  const droite = estAdmin() ? '<button class="lien" data-a="aller" data-v="reglages">Réglages</button>' : '';
+  let corps = '';
+  if (D.ferme) corps += '<div class="carte"><b>Fermé aujourd’hui</b><p class="sous2">Rien n’est attendu et les rappels sont coupés.</p></div>';
+  corps += '<div class="carte"><div class="grand">' + fait + ' sur ' + total + ' faits aujourd’hui</div><div class="progres"><i style="width:' + pct + '%"></i></div></div>';
+  corps += '<div class="carte ligne-edit"><div><div class="sous2">Saisies au nom de</div><b>' + esc(S.profil.nom) + '</b></div>' +
+    ((estSuper() || S.restos.length > 1) ? '<button class="mini" data-a="changer">Changer</button>' : '') + '</div>';
+  if (estSuper()) corps += '<button class="btn noir" data-a="aller" data-v="super">Espace super administrateur</button>';
+  corps += sect('Aujourd’hui');
+  corps += carte('🌡️', 'Températures',
+    D.fr.length ? 'Relevé de ' + (D.creneau || 'la journée') + ' : ' + (D.fr.length - D.aFaire.length) + ' sur ' + D.fr.length : 'Aucun équipement configuré',
+    D.fr.length ? (D.aFaire.length ? badge(D.aFaire.length + ' à faire') : badge('Tout est fait', 'vert')) : '', 'temperatures');
+  corps += carte('📦', 'Réceptions', D.nbRec + ' aujourd’hui', '', 'receptions');
+  corps += carte('🏷️', 'Étiquettes DLC', D.dl.length + (D.dl.length > 1 ? ' produits en cours' : ' produit en cours'),
+    dlcPer ? badge(dlcPer + (dlcPer > 1 ? ' périmés' : ' périmé'), 'rouge') : (dlcAuj ? badge(dlcAuj + ' DLC ce soir') : ''), 'dlc');
+  corps += carte('✨', 'Nettoyage', 'Du jour : ' + D.taches.filter(x => x.fait).length + ' sur ' + D.taches.length,
+    D.taches.length ? (netAFaire ? badge(netAFaire + ' à faire') : badge('Tout est fait', 'vert')) : '', 'nettoyage');
+  corps += '<button class="btn" data-a="aller" data-v="dossier">Contrôle sanitaire : préparer le dossier</button>';
+  corps += '<p class="pied">Connecté : ' + esc(S.profil.nom) + ' · <button data-a="deco">Se déconnecter</button></p>';
+  return page(entete(resto().nom, 'Hygiène · ' + dateLongue, { droite }), corps);
+};
+
+/* ---------------- temperatures ---------------- */
+V.temperatures = async () => {
+  const D = await chargerJour();
+  const noms = {}; D.fr.forEach(f => { noms[f.id] = f; });
+  let corps = '';
+  if (D.aFaire.length) corps += '<button class="btn" data-a="releve-file">Commencer le relevé (' + D.aFaire.length + ')</button>';
+  corps += sect('Équipements');
+  corps += D.fr.map(f => {
+    const x = D.parFrigo[f.id];
+    const b = x ? badge(deg(x.temperature), dansPlage(f, Number(x.temperature)) ? 'vert' : 'rouge') : badge('À faire');
+    return '<button class="carte" data-a="clavier" data-f="' + f.id + '"' + (x ? ' data-e="' + x.id + '"' : '') + '><b>' + esc(f.nom) +
+      '</b><div class="sous2">Attendu : ' + esc(attendu(f)) + '</div><div class="rang">' + b + '</div></button>';
+  }).join('') || '<p class="vide">Aucun équipement. ' + (estAdmin() ? 'Ajoute-en dans Réglages.' : '') + '</p>';
+  if (D.re.length) {
+    corps += sect('Derniers relevés') + '<p class="sous2">Touche un relevé pour le modifier.</p>';
+    corps += D.re.map(x => {
+      const f = noms[x.frigo_id];
+      const ok = f ? dansPlage(f, Number(x.temperature)) : true;
+      return '<button class="carte" data-a="clavier" data-f="' + x.frigo_id + '" data-e="' + x.id + '"><b>' + esc(f ? f.nom : 'Équipement retiré') +
+        '</b><div class="sous2">' + dateHeure(x.releve_le) + (nomDe(x) ? ' · ' + esc(nomDe(x)) : '') + '</div><div class="rang">' + badge(deg(x.temperature), ok ? 'vert' : 'rouge') + '</div></button>';
+    }).join('');
+  }
+  S.cache.creneau = D.creneau; S.cache.aFaire = D.aFaire.map(f => f.id);
+  return page(entete('Températures', D.creneau ? 'Relevé de ' + D.creneau : 'Relevé du jour', { retour: true }), corps);
+};
+const afficherClavier = () => S.clavier === '' ? '– °C' : S.clavier.replace('-', '−') + ' °C';
+V.clavier = async p => {
+  const { data: f, error } = await db.from('frigos').select('*').eq('id', p.frigo).single();
+  if (error) throw error;
+  const touches = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '±', '0', ','];
+  return page(entete(f.nom, 'Attendu : ' + attendu(f), { retour: true }),
+    '<div id="aff" class="aff">' + esc(afficherClavier()) + '</div><div class="pave">' +
+    touches.map(k => '<button class="touche" data-a="touche" data-v="' + k + '">' + (k === '±' ? '+/−' : k) + '</button>').join('') +
+    '</div><button class="btn clair" data-a="touche" data-v="eff">Effacer</button><button class="btn" data-a="valider-temp">Valider</button>');
+};
+ACT.clavier = el => {
+  const e = el.dataset.e;
+  const base = { frigo: el.dataset.f, edit: e || null, creneau: S.cache.creneau || null, file: [] };
+  if (e) {
+    return db.from('releves_temperature').select('temperature,creneau').eq('id', e).single().then(r => {
+      if (r.error) throw r.error;
+      S.clavier = String(r.data.temperature).replace('.', ',');
+      base.creneau = r.data.creneau;
+      return aller('clavier', base);
+    });
+  }
+  S.clavier = '';
+  return aller('clavier', base);
+};
+ACT['releve-file'] = () => {
+  const f = (S.cache.aFaire || []).slice();
+  if (!f.length) return;
+  S.clavier = '';
+  return aller('clavier', { frigo: f[0], file: f.slice(1), edit: null, creneau: S.cache.creneau || null });
+};
+ACT.touche = el => {
+  const v = el.dataset.v; let c = S.clavier;
+  if (v === 'eff') c = '';
+  else if (v === '±') c = c.startsWith('-') ? c.slice(1) : '-' + c;
+  else if (v === ',') { if (!c.includes(',')) c = (c === '' || c === '-') ? c + '0,' : c + ','; }
+  else if (c.replace(/[-,]/g, '').length < 4) c += v;
+  S.clavier = c;
+  const a = document.getElementById('aff'); if (a) a.textContent = afficherClavier();
+};
+ACT['valider-temp'] = async el => {
+  const t = parseFloat(S.clavier.replace(',', '.'));
+  if (isNaN(t)) return alerte('Température manquante', 'Tape la température avant de valider.');
+  const p = S.p;
+  el.disabled = true;
+  try {
+    const { data: f, error: ef } = await db.from('frigos').select('*').eq('id', p.frigo).single();
+    if (ef) throw ef;
+    const res = p.edit
+      ? await db.from('releves_temperature').update({ temperature: t }).eq('id', p.edit)
+      : await db.from('releves_temperature').insert({ restaurant_id: S.rid, frigo_id: p.frigo, temperature: t, utilisateur_id: S.profil.id, jour: jourStr(), creneau: p.creneau || null });
+    if (res.error) throw res.error;
+    const suite = async () => {
+      const reste = p.file || [];
+      S.clavier = '';
+      if (reste.length) await aller('clavier', { frigo: reste[0], file: reste.slice(1), edit: null, creneau: p.creneau });
+      else await aller('temperatures');
+    };
+    if (!dansPlage(f, t)) {
+      S.suite = suite;
+      modal('<h2>⚠ Hors norme</h2><p>' + esc(f.nom) + ' : ' + esc(deg(t)) + '.<br>Attendu : ' + esc(attendu(f)) +
+        '.<br>Préviens le responsable et note l’action corrective.</p><button class="btn" data-a="suite">Compris</button>');
+    } else await suite();
+  } finally { el.disabled = false; }
+};
+ACT.suite = async () => { fermer(); if (S.suite) await S.suite(); };
+
+/* ---------------- receptions ---------------- */
+function compresser(file) {
+  return new Promise((ok, ko) => {
+    const img = new Image(), u = URL.createObjectURL(file);
+    img.onload = () => {
+      const k = Math.min(1, 1280 / Math.max(img.width, img.height));
+      const c = document.createElement('canvas');
+      c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      c.toBlob(b => { URL.revokeObjectURL(u); b ? ok(b) : ko(new Error('Photo illisible')); }, 'image/jpeg', 0.7);
+    };
+    img.onerror = () => ko(new Error('Photo illisible'));
+    img.src = u;
+  });
+}
+V.receptions = async () => {
+  const { data, error } = await db.from('receptions').select('*, profils(nom)').eq('restaurant_id', S.rid).order('recu_le', { ascending: false }).limit(30);
+  if (error) throw error;
+  const lignes = data.map(x => '<div class="carte"><b>' + esc(x.fournisseur) + '</b><div class="sous2">' + dateHeure(x.recu_le) +
+    (nomDe(x) ? ' · ' + esc(nomDe(x)) : '') + '</div><div class="rang">' + (x.temperature != null ? badge(deg(x.temperature), 'noir') : '') +
+    badge(x.conforme ? 'Conforme' : 'Non conforme', x.conforme ? 'vert' : 'rouge') +
+    (x.photo_bon ? '<button class="mini" data-a="voir-photo" data-v="' + esc(x.photo_bon) + '">Voir le bon</button>' : '') + '</div>' +
+    (x.remarque ? '<div class="sous2" style="margin-top:8px">' + esc(x.remarque) + '</div>' : '') + '</div>').join('') ||
+    '<p class="vide">Aucune réception pour le moment.</p>';
+  return page(entete('Réceptions', 'Marchandise reçue', { retour: true }),
+    bouton('Nouvelle réception', 'aller', 'data-v="reception-form"') + sect('Dernières réceptions') + lignes);
+};
+V['reception-form'] = async () => {
+  S.conf = true;
+  return page(entete('Nouvelle réception', 'Contrôle à la livraison', { retour: true }),
+    '<label for="rf">Fournisseur</label><input id="rf" autocomplete="off">' +
+    '<label for="rt">Température du produit (°C, facultatif)</label><input id="rt" inputmode="decimal" autocomplete="off">' +
+    '<label>Conformité</label><div class="choix"><button class="chip actif" id="c-oui" data-a="conf" data-v="1">Conforme</button><button class="chip" id="c-non" data-a="conf" data-v="0">Non conforme</button></div>' +
+    '<label for="rr">Remarque (facultatif)</label><textarea id="rr"></textarea>' +
+    '<label for="rp">Photo du bon de livraison</label><input id="rp" type="file" accept="image/*"><div class="sous2" id="rp-info"></div>' +
+    '<button class="btn" style="margin-top:22px" data-a="enregistrer-reception">Enregistrer</button>');
+};
+ACT.conf = el => {
+  S.conf = el.dataset.v === '1';
+  document.getElementById('c-oui').classList.toggle('actif', S.conf);
+  document.getElementById('c-non').classList.toggle('actif', !S.conf);
+};
+ACT['enregistrer-reception'] = async el => {
+  const fournisseur = val('rf').trim();
+  if (!fournisseur) return alerte('Fournisseur manquant', 'Indique le nom du fournisseur.');
+  const tv = val('rt').trim().replace(',', '.');
+  const t = tv === '' ? null : parseFloat(tv);
+  if (tv !== '' && isNaN(t)) return alerte('Température invalide', 'Tape un nombre, par exemple 3,5.');
+  el.disabled = true; el.textContent = 'Enregistrement…';
+  try {
+    let chemin = null;
+    const fichier = document.getElementById('rp').files[0];
+    if (fichier) {
+      const blob = await compresser(fichier);
+      chemin = S.rid + '/' + Date.now() + '-' + Math.random().toString(36).slice(2, 8) + '.jpg';
+      const up = await db.storage.from('bons').upload(chemin, blob, { contentType: 'image/jpeg' });
+      if (up.error) throw up.error;
+    }
+    const { error } = await db.from('receptions').insert({ restaurant_id: S.rid, fournisseur, temperature: t, conforme: S.conf,
+      remarque: val('rr').trim() || null, photo_bon: chemin, utilisateur_id: S.profil.id });
+    if (error) throw error;
+    await aller('receptions');
+  } catch (e) { el.disabled = false; el.textContent = 'Enregistrer'; throw e; }
+};
+ACT['voir-photo'] = async el => {
+  const { data, error } = await db.storage.from('bons').createSignedUrl(el.dataset.v, 300);
+  if (error) throw error;
+  modal('<h2>Bon de livraison</h2><img src="' + esc(data.signedUrl) + '" alt="Bon de livraison"><button class="btn" style="margin-top:14px" data-a="fermer">Fermer</button>');
+};
+
+/* ---------------- DLC ---------------- */
+V.dlc = async () => {
+  const { data, error } = await db.from('dlc_produits').select('*, profils(nom)').eq('restaurant_id', S.rid).eq('termine', false).order('dlc');
+  if (error) throw error;
+  const J = jourStr();
+  const lignes = data.map(x => {
+    const b = x.dlc < J ? badge('Périmé · ' + dateFr(x.dlc), 'rouge') : (x.dlc === J ? badge('DLC aujourd’hui') : badge('DLC ' + dateFr(x.dlc), 'noir'));
+    return '<div class="carte"><b>' + esc(x.produit) + '</b><div class="sous2">' + esc(x.type_nom || 'Produit') + ' · ouvert le ' + dateFr(x.date_ouverture) +
+      (nomDe(x) ? ' · ' + esc(nomDe(x)) : '') + '</div><div class="rang">' + b + '<button class="mini" data-a="dlc-fin" data-id="' + x.id + '">Terminé / jeté</button></div></div>';
+  }).join('') || '<p class="vide">Aucun produit en cours.</p>';
+  return page(entete('Étiquettes DLC', 'Produits en cours', { retour: true }),
+    bouton('Nouvelle étiquette', 'aller', 'data-v="dlc-form"') + sect('En cours') + lignes);
+};
+V['dlc-form'] = async () => {
+  const { data, error } = await db.from('types_etiquettes').select('*').eq('restaurant_id', S.rid).order('nom');
+  if (error) throw error;
+  const t0 = data[0];
+  S.dlc = { type: t0 ? t0.nom : null, jours: t0 ? t0.jours : 3 };
+  return page(entete('Nouvelle étiquette', 'Date limite de consommation', { retour: true }),
+    '<label>Type de produit</label><div class="choix">' + data.map((t, i) =>
+      '<button class="chip' + (i === 0 ? ' actif' : '') + '" data-a="dlc-type" data-n="' + esc(t.nom) + '" data-j="' + t.jours + '">' + esc(t.nom) + ' · J+' + t.jours + '</button>').join('') +
+    (data.length ? '' : '<span class="sous2">Aucun type défini' + (estAdmin() ? ' : ajoute-en dans Réglages.' : '.') + '</span>') + '</div>' +
+    '<label for="df">Nom du produit</label><input id="df" autocomplete="off">' +
+    '<label for="dd">DLC</label><input id="dd" type="date" value="' + ajouteJours(jourStr(), S.dlc.jours) + '">' +
+    '<button class="btn" style="margin-top:22px" data-a="enregistrer-dlc">Valider</button>');
+};
+ACT['dlc-type'] = el => {
+  S.dlc = { type: el.dataset.n, jours: Number(el.dataset.j) };
+  document.querySelectorAll('[data-a="dlc-type"]').forEach(b => b.classList.toggle('actif', b === el));
+  document.getElementById('dd').value = ajouteJours(jourStr(), S.dlc.jours);
+};
+ACT['enregistrer-dlc'] = async el => {
+  const produit = val('df').trim(), dlc = val('dd');
+  if (!produit) return alerte('Nom manquant', 'Indique le nom du produit.');
+  if (!dlc) return alerte('Date manquante', 'Choisis la date limite.');
+  el.disabled = true;
+  try {
+    const { error } = await db.from('dlc_produits').insert({ restaurant_id: S.rid, produit, type_nom: S.dlc.type, date_ouverture: jourStr(), dlc, utilisateur_id: S.profil.id });
+    if (error) throw error;
+    await aller('dlc');
+  } finally { el.disabled = false; }
+};
+ACT['dlc-fin'] = async el => {
+  const { error } = await db.from('dlc_produits').update({ termine: true }).eq('id', el.dataset.id);
+  if (error) throw error;
+  await rafraichir();
+};
+
+/* ---------------- nettoyage ---------------- */
+V.nettoyage = async () => {
+  const D = await chargerJour();
+  const zones = {};
+  D.taches.forEach(x => { (zones[x.t.zone || 'Autre'] = zones[x.t.zone || 'Autre'] || []).push(x); });
+  const FREQ = { quotidien: 'Chaque jour', hebdomadaire: 'Chaque semaine', mensuel: 'Chaque mois' };
+  let corps = '';
+  Object.keys(zones).forEach(z => {
+    corps += sect(z) + zones[z].map(x => {
+      const haut = '<b>' + esc(x.t.nom) + '</b><div class="sous2">' + esc(FREQ[x.t.frequence] || '') + '</div>';
+      if (x.fait) return '<div class="carte">' + haut + '<div class="rang">' + badge('Fait', 'vert') +
+        '<span class="sous2">' + esc(nomDe(x.dern)) + ' à ' + heureDe(x.dern.valide_le) + '</span>' +
+        (estAdmin() ? '<button class="mini rouge" data-a="annuler-net" data-id="' + x.dern.id + '">Annuler</button>' : '') + '</div></div>';
+      return '<div class="carte">' + haut + '<div class="rang"><button class="mini" style="background:var(--j)" data-a="valider-net" data-id="' + x.t.id + '">Valider</button></div></div>';
+    }).join('');
+  });
+  if (!D.taches.length) corps = '<p class="vide">Aucune tâche prévue aujourd’hui.' + (estAdmin() ? ' Ajoute-en dans Réglages.' : '') + '</p>';
+  return page(entete('Nettoyage', 'Plan du jour', { retour: true }), corps);
+};
+ACT['valider-net'] = async el => {
+  el.disabled = true;
+  const { error } = await db.from('nettoyages_valides').insert({ restaurant_id: S.rid, tache_id: el.dataset.id, utilisateur_id: S.profil.id, jour: jourStr() });
+  if (error) { el.disabled = false; throw error; }
+  await rafraichir();
+};
+ACT['annuler-net'] = async el => {
+  const { error } = await db.from('nettoyages_valides').delete().eq('id', el.dataset.id);
+  if (error) throw error;
+  await rafraichir();
+};
+
+/* ---------------- reglages (administrateur) ---------------- */
+V.reglages = async () => {
+  if (!estAdmin()) { S.vue = 'accueil'; S.p = {}; return V.accueil(); }
+  const r = S.rid;
+  const rep = await Promise.all([
+    db.from('acces_restaurants').select('role, profil_id, profils(nom)').eq('restaurant_id', r),
+    db.from('frigos').select('*').eq('restaurant_id', r).eq('actif', true).order('nom'),
+    db.from('heures_releve').select('*').eq('restaurant_id', r).order('heure'),
+    db.from('jours_fermeture').select('*').eq('restaurant_id', r),
+    db.from('fermetures_exceptionnelles').select('*').eq('restaurant_id', r).order('date_debut'),
+    db.from('taches_nettoyage').select('*').eq('restaurant_id', r).eq('actif', true).order('zone').order('nom'),
+    db.from('types_etiquettes').select('*').eq('restaurant_id', r).order('nom')
+  ]);
+  for (const x of rep) if (x.error) throw x.error;
+  const [eq, fr, he, fj, fe, ta, ty] = rep.map(x => x.data);
+  S.cache.frigos = fr;
+  const FREQ = { quotidien: 'Chaque jour', hebdomadaire: 'Chaque semaine', mensuel: 'Chaque mois' };
+  const ligne = (titre, sous, retirer, edit) => '<div class="carte ligne-edit"><' + (edit ? 'button' : 'div') + ' class="infos" ' + (edit || '') + '><b>' + esc(titre) + '</b>' +
+    (sous ? '<div class="sous2">' + esc(sous) + '</div>' : '') + '</' + (edit ? 'button' : 'div') + '>' + (retirer || '') + '</div>';
+  const ret = (act, id) => '<button class="retirer" data-a="' + act + '" data-id="' + id + '">Retirer</button>';
+  let c = sect('Équipe');
+  c += eq.map(m => ligne(nomDe(m) || 'Sans nom', m.role === 'admin' ? 'Administrateur' : 'Employé',
+    (m.profil_id !== S.profil.id && (m.role === 'employe' || estSuper())) ? ret('retirer-membre', m.profil_id) : '')).join('');
+  c += bouton('Ajouter une personne', 'modal-personne', '', 'clair');
+  c += sect('Équipements à relever');
+  c += fr.map(f => ligne(f.nom, 'Attendu : ' + attendu(f) + ' · toucher pour modifier', ret('retirer-frigo', f.id), 'data-a="modal-equip" data-id="' + f.id + '"')).join('');
+  c += bouton('Ajouter un équipement', 'modal-equip', '', 'clair');
+  c += sect('Heures de relevé');
+  c += '<div class="chips">' + he.map(h => '<span class="chip">' + esc(h.heure) + '<button class="x" data-a="retirer-heure" data-id="' + h.id + '">×</button></span>').join('') + '</div>';
+  c += bouton('Ajouter une heure', 'modal-heure', '', 'clair');
+  c += sect('Jours de fermeture') + '<p class="sous2">Ces jours-là, rien n’est attendu et les rappels sont coupés. Fermé chaque semaine le :</p>';
+  c += '<div class="chips">' + JOURS_SEMAINE.map(([n, nom]) => '<button class="chip' + (fj.some(x => x.jour === n) ? ' actif' : '') + '" data-a="jour-ferme" data-v="' + n + '">' + nom + '</button>').join('') + '</div>';
+  c += '<h3>Fermetures exceptionnelles</h3>';
+  c += fe.map(f => ligne(dateFr(f.date_debut) + (f.date_fin !== f.date_debut ? ' → ' + dateFr(f.date_fin) : ''), f.motif || '', ret('retirer-fermeture', f.id))).join('') ||
+    '<p class="sous2">Aucune fermeture prévue (congés, travaux, jours fériés).</p>';
+  c += bouton('Ajouter une fermeture', 'modal-fermeture', '', 'clair');
+  c += sect('Plan de nettoyage');
+  c += ta.map(t => ligne(t.nom, (t.zone || '') + ' · ' + (FREQ[t.frequence] || ''), ret('retirer-tache', t.id))).join('');
+  c += bouton('Ajouter une tâche', 'modal-tache', '', 'clair');
+  c += sect('Types d’étiquettes');
+  c += ty.map(t => ligne(t.nom, 'Conservation : J+' + t.jours, ret('retirer-type', t.id))).join('');
+  c += bouton('Ajouter un type', 'modal-type', '', 'clair');
+  if (!estSuper()) c += sect('Établissements') + bouton('Demander un nouvel établissement', 'aller', 'data-v="demande"', 'clair');
+  return page(entete('Réglages', resto().nom, { retour: true }), c);
+};
+
+const retirerGen = (table, champ, msg, patch) => async el => {
+  if (msg && !confirm(msg)) return;
+  const q = patch ? db.from(table).update(patch) : db.from(table).delete();
+  const { error } = await q.eq(champ, el.dataset.id);
+  if (error) throw error;
+  await rafraichir();
+};
+ACT['retirer-frigo'] = retirerGen('frigos', 'id', 'Retirer cet équipement ? L’historique est conservé.', { actif: false });
+ACT['retirer-tache'] = retirerGen('taches_nettoyage', 'id', 'Retirer cette tâche ? L’historique est conservé.', { actif: false });
+ACT['retirer-heure'] = retirerGen('heures_releve', 'id');
+ACT['retirer-fermeture'] = retirerGen('fermetures_exceptionnelles', 'id');
+ACT['retirer-type'] = retirerGen('types_etiquettes', 'id');
+ACT['retirer-membre'] = async el => {
+  if (!confirm('Retirer cette personne de l’établissement ?')) return;
+  const { error } = await db.from('acces_restaurants').delete().eq('profil_id', el.dataset.id).eq('restaurant_id', S.rid);
+  if (error) throw error;
+  await rafraichir();
+};
+ACT['jour-ferme'] = async el => {
+  const n = Number(el.dataset.v);
+  const actif = el.classList.contains('actif');
+  const res = actif ? await db.from('jours_fermeture').delete().eq('restaurant_id', S.rid).eq('jour', n)
+                    : await db.from('jours_fermeture').insert({ restaurant_id: S.rid, jour: n });
+  if (res.error) throw res.error;
+  await rafraichir();
+};
+
+const champ = (id, lib, extra = '') => '<label for="' + id + '">' + lib + '</label><input id="' + id + '" autocomplete="off" ' + extra + '>';
+const fin = (act, txt) => '<button class="btn" style="margin-top:20px" data-a="' + act + '">' + txt + '</button><button class="btn clair" data-a="fermer">Annuler</button>';
+
+ACT['modal-personne'] = () => modal('<h2>Ajouter une personne</h2>' + champ('mp-n', 'Prénom ou nom') +
+  champ('mp-e', 'Adresse mail', 'type="email" autocapitalize="none" autocorrect="off"') +
+  champ('mp-m', 'Mot de passe (6 caractères minimum)', 'autocapitalize="none" autocorrect="off"') +
+  '<label for="mp-r">Rôle</label><select id="mp-r"><option value="employe">Employé : saisies seulement</option><option value="admin">Administrateur : tous les réglages</option></select>' +
+  fin('creer-personne', 'Créer le compte'));
+ACT['creer-personne'] = async el => {
+  const nom = val('mp-n').trim(), email = val('mp-e').trim().toLowerCase(), mdp = val('mp-m'), role = val('mp-r');
+  if (!nom) return alerte('Nom manquant', 'Indique un prénom ou un nom.');
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return alerte('Adresse invalide', 'Vérifie l’adresse mail.');
+  if (mdp.length < 6) return alerte('Mot de passe trop court', '6 caractères minimum.');
+  el.disabled = true; el.textContent = 'Création…';
+  try {
+    if (!dbInscription) dbInscription = supabase.createClient(SUPABASE_URL, SUPABASE_KEY,
+      { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false, storageKey: 'inscription-tmp' } });
+    const { data, error } = await dbInscription.auth.signUp({ email, password: mdp });
+    if (error) throw error;
+    if (!data.user || (data.user.identities && data.user.identities.length === 0)) throw new Error('Cette adresse mail est déjà utilisée.');
+    const r = await db.rpc('ajouter_membre', { p_user: data.user.id, p_nom: nom, p_restaurant: S.rid, p_role: role });
+    if (r.error) throw r.error;
+    fermer(); await rafraichir();
+    if (!data.session) alerte('Compte créé', 'Attention : la confirmation par mail est active dans Supabase. Tant que la personne n’a pas confirmé son adresse, elle ne pourra pas se connecter. Pour l’éviter, désactive « Confirm email » dans Supabase (Authentication, Sign In / Providers, Email).');
+  } catch (e) { el.disabled = false; el.textContent = 'Créer le compte'; throw e; }
+};
+
+const PRESETS = { froid: [0, 4], congel: [-60, -18], chaud: [63, 120] };
+ACT['modal-equip'] = el => {
+  const f = el.dataset.id ? (S.cache.frigos || []).find(x => x.id === el.dataset.id) : null;
+  S.edit = f ? f.id : null;
+  modal('<h2>' + (f ? 'Modifier l’équipement' : 'Ajouter un équipement') + '</h2>' + champ('me-n', 'Nom', 'value="' + esc(f ? f.nom : '') + '"') +
+    '<label>Type</label><div class="choix"><button class="chip" data-a="preset" data-v="froid">Froid 0 à 4 °C</button><button class="chip" data-a="preset" data-v="congel">Congélateur ≤ −18</button><button class="chip" data-a="preset" data-v="chaud">Chaud ≥ 63</button></div>' +
+    '<label for="me-a">Température minimale (°C)</label><input id="me-a" type="number" step="any" value="' + (f ? f.temp_min : 0) + '">' +
+    '<label for="me-b">Température maximale (°C)</label><input id="me-b" type="number" step="any" value="' + (f ? f.temp_max : 4) + '">' +
+    fin('enregistrer-equip', 'Enregistrer'));
+};
+ACT.preset = el => { const [a, b] = PRESETS[el.dataset.v]; document.getElementById('me-a').value = a; document.getElementById('me-b').value = b; };
+ACT['enregistrer-equip'] = async () => {
+  const nom = val('me-n').trim(), mn = parseFloat(val('me-a')), mx = parseFloat(val('me-b'));
+  if (!nom) return alerte('Nom manquant', 'Indique le nom de l’équipement.');
+  if (isNaN(mn) || isNaN(mx) || mn >= mx) return alerte('Plage invalide', 'Le minimum doit être inférieur au maximum.');
+  const corps = { nom, temp_min: mn, temp_max: mx };
+  const res = S.edit ? await db.from('frigos').update(corps).eq('id', S.edit) : await db.from('frigos').insert(Object.assign({ restaurant_id: S.rid }, corps));
+  if (res.error) throw res.error;
+  fermer(); await rafraichir();
+};
+ACT['modal-heure'] = () => modal('<h2>Ajouter une heure de relevé</h2><label for="mh">Heure</label><input id="mh" type="time" value="14:00">' + fin('enregistrer-heure', 'Ajouter'));
+ACT['enregistrer-heure'] = async () => {
+  const h = val('mh'); if (!h) return alerte('Heure manquante', 'Choisis une heure.');
+  const { error } = await db.from('heures_releve').insert({ restaurant_id: S.rid, heure: h });
+  if (error) throw new Error(error.code === '23505' ? 'Cette heure existe déjà.' : error.message);
+  fermer(); await rafraichir();
+};
+ACT['modal-fermeture'] = () => modal('<h2>Ajouter une fermeture</h2><label for="mf-d">Du</label><input id="mf-d" type="date" value="' + jourStr() + '">' +
+  '<label for="mf-f">Au (inclus)</label><input id="mf-f" type="date" value="' + jourStr() + '">' + champ('mf-m', 'Motif (congés, travaux, férié…)') + fin('enregistrer-fermeture', 'Ajouter'));
+ACT['enregistrer-fermeture'] = async () => {
+  const d = val('mf-d'), f = val('mf-f');
+  if (!d || !f || f < d) return alerte('Dates invalides', 'La date de fin doit être après la date de début.');
+  const { error } = await db.from('fermetures_exceptionnelles').insert({ restaurant_id: S.rid, date_debut: d, date_fin: f, motif: val('mf-m').trim() || null });
+  if (error) throw error;
+  fermer(); await rafraichir();
+};
+ACT['modal-tache'] = () => modal('<h2>Ajouter une tâche</h2>' + champ('mt-n', 'Tâche') +
+  '<label for="mt-z">Zone</label><select id="mt-z"><option>Cuisine</option><option>Salle</option><option>Toilette</option><option>Stockage</option><option>Autre</option></select>' +
+  '<label for="mt-f">Fréquence</label><select id="mt-f"><option value="quotidien">Chaque jour</option><option value="hebdomadaire">Chaque semaine</option><option value="mensuel">Chaque mois</option></select>' +
+  fin('enregistrer-tache', 'Ajouter'));
+ACT['enregistrer-tache'] = async () => {
+  const nom = val('mt-n').trim(); if (!nom) return alerte('Nom manquant', 'Indique la tâche.');
+  const { error } = await db.from('taches_nettoyage').insert({ restaurant_id: S.rid, nom, zone: val('mt-z'), frequence: val('mt-f') });
+  if (error) throw error;
+  fermer(); await rafraichir();
+};
+ACT['modal-type'] = () => modal('<h2>Ajouter un type d’étiquette</h2>' + champ('my-n', 'Nom (sauce, viande cuite…)') +
+  '<label for="my-j">Conservation (jours)</label><input id="my-j" type="number" min="0" max="60" value="3">' + fin('enregistrer-type', 'Ajouter'));
+ACT['enregistrer-type'] = async () => {
+  const nom = val('my-n').trim(), j = parseInt(val('my-j'), 10);
+  if (!nom) return alerte('Nom manquant', 'Indique le nom du type.');
+  if (isNaN(j) || j < 0) return alerte('Durée invalide', 'Indique un nombre de jours.');
+  const { error } = await db.from('types_etiquettes').insert({ restaurant_id: S.rid, nom, jours: j });
+  if (error) throw error;
+  fermer(); await rafraichir();
+};
+
+/* ---------------- nouvel etablissement (administrateur) ---------------- */
+V.demande = async () => {
+  const { data, error } = await db.from('demandes_restaurant').select('*').eq('demandeur_id', S.profil.id).order('cree_le', { ascending: false });
+  if (error) throw error;
+  const ST = { en_attente: ['En attente', ''], approuvee: ['Approuvée', 'vert'], refusee: ['Refusée', 'rouge'] };
+  const liste = data.map(d => '<div class="carte"><b>' + esc(d.nom) + '</b><div class="sous2">' + esc(d.ville || '') + ' · ' + dateFr(d.cree_le.slice(0, 10)) + '</div><div class="rang">' + badge(ST[d.statut][0], ST[d.statut][1]) + '</div></div>').join('');
+  return page(entete('Nouvel établissement', 'Ta demande sera validée par le support', { retour: !!S.restos.length }),
+    champ('dn-n', 'Nom de l’établissement') + champ('dn-v', 'Ville') +
+    '<button class="btn" style="margin-top:20px" data-a="envoyer-demande">Envoyer la demande</button>' + (liste ? sect('Mes demandes') + liste : '') +
+    (S.restos.length ? '' : '<button class="btn clair" data-a="deco">Se déconnecter</button>'));
+};
+ACT['envoyer-demande'] = async () => {
+  const nom = val('dn-n').trim(); if (!nom) return alerte('Nom manquant', 'Indique le nom de l’établissement.');
+  const { error } = await db.from('demandes_restaurant').insert({ demandeur_id: S.profil.id, nom, ville: val('dn-v').trim() || null });
+  if (error) throw error;
+  await rafraichir();
+  alerte('Demande envoyée', 'Elle apparaîtra ici avec le statut « Approuvée » dès qu’elle sera validée.');
+};
+
+/* ---------------- super administrateur ---------------- */
+V.super = async () => {
+  if (!estSuper()) { S.vue = 'accueil'; S.p = {}; return V.accueil(); }
+  const rep = await Promise.all([
+    db.from('restaurants').select('*').order('nom'),
+    db.from('demandes_restaurant').select('*, profils(nom)').eq('statut', 'en_attente').order('cree_le'),
+    db.from('profils').select('id,nom,role,bloque').order('nom')
+  ]);
+  for (const x of rep) if (x.error) throw x.error;
+  const [rs, ds, ps] = rep.map(x => x.data);
+  let c = '';
+  if (ds.length) {
+    c += sect('Demandes en attente') + ds.map(d => '<div class="carte"><b>' + esc(d.nom) + '</b><div class="sous2">' + esc(d.ville || '') + ' · demandé par ' + esc(nomDe(d)) +
+      '</div><div class="rang"><button class="mini" style="background:var(--j)" data-a="approuver" data-id="' + d.id + '">Approuver</button><button class="mini rouge" data-a="refuser" data-id="' + d.id + '">Refuser</button></div></div>').join('');
+  }
+  c += sect('Établissements') + rs.map(r => '<div class="carte"><b>' + esc(r.nom) + '</b><div class="sous2">' + esc(r.ville || '') + '</div><div class="rang">' +
+    badge(r.bloque ? 'Bloqué' : 'Actif', r.bloque ? 'rouge' : 'vert') +
+    '<button class="mini" data-a="ouvrir-resto" data-id="' + r.id + '">Ouvrir</button>' +
+    '<button class="mini' + (r.bloque ? '' : ' rouge') + '" data-a="bloquer-resto" data-id="' + r.id + '" data-v="' + (r.bloque ? '0' : '1') + '">' + (r.bloque ? 'Débloquer' : 'Bloquer') + '</button></div></div>').join('') ||
+    '<p class="vide">Aucun établissement.</p>';
+  c += bouton('Créer un établissement', 'modal-resto', '', 'clair');
+  c += sect('Utilisateurs') + ps.map(p => '<div class="carte ligne-edit"><div><b>' + esc(p.nom) + '</b><div class="sous2">' +
+    ({ super_admin: 'Super administrateur', admin: 'Administrateur', employe: 'Employé' }[p.role] || p.role) + (p.bloque ? ' · bloqué' : '') + '</div></div>' +
+    (p.id === S.profil.id ? '' : '<button class="mini' + (p.bloque ? '' : ' rouge') + '" data-a="bloquer-user" data-id="' + p.id + '" data-v="' + (p.bloque ? '0' : '1') + '">' + (p.bloque ? 'Débloquer' : 'Bloquer') + '</button>') + '</div>').join('');
+  return page(entete('Super administrateur', 'Tous les établissements', { retour: !!S.rid }), c);
+};
+ACT['bloquer-resto'] = async el => {
+  const b = el.dataset.v === '1';
+  if (b && !confirm('Bloquer cet établissement ? Plus personne ne pourra s’y connecter.')) return;
+  const { error } = await db.from('restaurants').update({ bloque: b }).eq('id', el.dataset.id);
+  if (error) throw error;
+  await chargerRestos(); await rafraichir();
+};
+ACT['bloquer-user'] = async el => {
+  const b = el.dataset.v === '1';
+  if (b && !confirm('Bloquer cette personne ?')) return;
+  const { error } = await db.from('profils').update({ bloque: b }).eq('id', el.dataset.id);
+  if (error) throw error;
+  await rafraichir();
+};
+ACT.approuver = async el => {
+  const { error } = await db.rpc('approuver_demande', { p_id: el.dataset.id });
+  if (error) throw error;
+  await chargerRestos(); await rafraichir();
+};
+ACT.refuser = async el => {
+  const { error } = await db.from('demandes_restaurant').update({ statut: 'refusee' }).eq('id', el.dataset.id);
+  if (error) throw error;
+  await rafraichir();
+};
+ACT['ouvrir-resto'] = el => { S.rid = el.dataset.id; memo('rid', S.rid); return aller('accueil'); };
+ACT['modal-resto'] = () => modal('<h2>Créer un établissement</h2>' + champ('mr-n', 'Nom') + champ('mr-v', 'Ville') + fin('creer-resto', 'Créer'));
+ACT['creer-resto'] = async () => {
+  const nom = val('mr-n').trim(); if (!nom) return alerte('Nom manquant', 'Indique le nom.');
+  const { error } = await db.from('restaurants').insert({ nom, ville: val('mr-v').trim() || null });
+  if (error) throw error;
+  await chargerRestos(); fermer(); await rafraichir();
+  alerte('Établissement créé', 'Ouvre-le, puis va dans Réglages pour ajouter son administrateur, ses équipements et son plan de nettoyage.');
+};
+
+/* ---------------- dossier de controle sanitaire ---------------- */
+V.dossier = async () => {
+  const J = jourStr(), d0 = ajouteJours(J, -30);
+  const debut = new Date(d0 + 'T00:00:00').toISOString();
+  const r = S.rid;
+  const rep = await Promise.all([
+    db.from('frigos').select('*').eq('restaurant_id', r),
+    db.from('releves_temperature').select('*, profils(nom)').eq('restaurant_id', r).gte('jour', d0).order('releve_le').limit(5000),
+    db.from('nettoyages_valides').select('*, profils(nom)').eq('restaurant_id', r).gte('jour', d0).order('valide_le').limit(5000),
+    db.from('taches_nettoyage').select('*').eq('restaurant_id', r),
+    db.from('receptions').select('*, profils(nom)').eq('restaurant_id', r).gte('recu_le', debut).order('recu_le').limit(5000),
+    db.from('dlc_produits').select('*, profils(nom)').eq('restaurant_id', r).gte('date_ouverture', d0).order('date_ouverture').limit(5000)
+  ]);
+  for (const x of rep) if (x.error) throw x.error;
+  const [fr, re, ne, ta, rc, dl] = rep.map(x => x.data);
+  const F = {}; fr.forEach(f => { F[f.id] = f; });
+  const T = {}; ta.forEach(t => { T[t.id] = t; });
+  const horsNorme = re.filter(x => F[x.frigo_id] && !dansPlage(F[x.frigo_id], Number(x.temperature))).length;
+  const nonConf = rc.filter(x => !x.conforme).length;
+  const tab = (tetes, lignes) => lignes.length ? '<div class="tabw"><table><tr>' + tetes.map(t => '<th>' + t + '</th>').join('') + '</tr>' + lignes.map(l => '<tr>' + l.map(c => '<td>' + c + '</td>').join('') + '</tr>').join('') + '</table></div>' : '<p class="sous2">Aucune donnée sur la période.</p>';
+  let c = '<button class="btn noprint" data-a="imprimer">Imprimer / enregistrer en PDF</button><div class="dossier">';
+  c += '<p><b>Période :</b> du ' + dateFr(d0) + ' au ' + dateFr(J) + '<br><b>Relevés :</b> ' + re.length + ' (dont <span class="rouge-t">' + horsNorme + ' hors norme</span>) · <b>Nettoyages validés :</b> ' + ne.length +
+    ' · <b>Réceptions :</b> ' + rc.length + ' (dont ' + nonConf + ' non conformes) · <b>Étiquettes DLC :</b> ' + dl.length + '</p>';
+  c += '<h3>Relevés de température</h3>' + tab(['Date', 'Créneau', 'Équipement', 'Température', 'Attendu', 'Saisi par'],
+    re.map(x => { const f = F[x.frigo_id], ok = f ? dansPlage(f, Number(x.temperature)) : true;
+      return [dateFr(x.jour), esc(x.creneau || ''), esc(f ? f.nom : 'Équipement retiré'), '<span class="' + (ok ? '' : 'rouge-t') + '">' + esc(deg(x.temperature)) + (ok ? '' : ' ⚠') + '</span>', f ? esc(attendu(f)) : '', esc(nomDe(x))]; }));
+  c += '<h3>Nettoyages validés</h3>' + tab(['Date', 'Tâche', 'Zone', 'Validé par', 'Heure'],
+    ne.map(x => [dateFr(x.jour), esc(T[x.tache_id] ? T[x.tache_id].nom : 'Tâche retirée'), esc(T[x.tache_id] ? T[x.tache_id].zone : ''), esc(nomDe(x)), heureDe(x.valide_le)]));
+  c += '<h3>Réceptions de marchandise</h3>' + tab(['Date', 'Fournisseur', 'Température', 'Conformité', 'Remarque', 'Reçu par'],
+    rc.map(x => [dateHeure(x.recu_le), esc(x.fournisseur), x.temperature != null ? esc(deg(x.temperature)) : '', x.conforme ? 'Conforme' : '<span class="rouge-t">Non conforme</span>', esc(x.remarque || ''), esc(nomDe(x))]));
+  c += '<h3>Étiquettes DLC</h3>' + tab(['Ouvert le', 'Produit', 'Type', 'DLC', 'Statut', 'Par'],
+    dl.map(x => [dateFr(x.date_ouverture), esc(x.produit), esc(x.type_nom || ''), dateFr(x.dlc), x.termine ? 'Terminé / jeté' : (x.dlc < J ? '<span class="rouge-t">Périmé</span>' : 'En cours'), esc(nomDe(x))]));
+  c += '</div>';
+  return page(entete('Registre HACCP', resto().nom + ' · édité le ' + dateFr(J), { retour: true }), c);
+};
+ACT.imprimer = () => window.print();
+
+/* ---------------- actions generales ---------------- */
+ACT.fermer = () => fermer();
+ACT['fermer-voile'] = () => fermer();
+ACT.aller = el => aller(el.dataset.v);
+ACT.retour = () => aller(RETOUR[S.vue] || 'accueil');
+ACT.rafraichir = () => rendre(false);
+ACT.changer = () => modal('<h2>Choisir un établissement</h2>' + S.restos.map(r =>
+  '<button class="btn ' + (r.id === S.rid ? '' : 'clair') + '" data-a="choisir-resto" data-id="' + r.id + '" ' + (r.bloque && !estSuper() ? 'disabled' : '') + '>' +
+  esc(r.nom) + (r.ville ? ' · ' + esc(r.ville) : '') + (r.bloque ? ' (bloqué)' : '') + '</button>').join('') + '<button class="btn clair" data-a="fermer">Annuler</button>');
+ACT['choisir-resto'] = el => { fermer(); S.rid = el.dataset.id; memo('rid', S.rid); return aller('accueil'); };
+ACT.connexion = async el => {
+  const mail = val('mail').trim().toLowerCase(), mdp = val('mdp');
+  const msg = document.getElementById('msg');
+  if (!mail || !mdp) { msg.textContent = 'Tape ton mail et ton mot de passe.'; return; }
+  el.disabled = true; msg.textContent = '';
+  const { error } = await db.auth.signInWithPassword({ email: mail, password: mdp });
+  el.disabled = false;
+  if (error) { msg.textContent = 'Mail ou mot de passe incorrect.'; return; }
+  await demarrer();
+};
+ACT.deco = async () => { await db.auth.signOut(); S.profil = null; S.restos = []; S.rid = null; ecranConnexion(); };
+
+document.addEventListener('click', async e => {
+  const el = e.target.closest('[data-a]');
+  if (!el) return;
+  if (el.dataset.a === 'fermer-voile' && e.target !== el) return;
+  const f = ACT[el.dataset.a];
+  if (!f) return;
+  try { await f(el); } catch (err) { erreur(err); }
+});
+document.addEventListener('change', e => {
+  if (e.target.id === 'rp') {
+    const i = document.getElementById('rp-info');
+    if (i) i.textContent = e.target.files[0] ? 'Photo ajoutée ✓' : '';
+  }
+});
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden && S.profil && ['accueil', 'temperatures', 'nettoyage', 'dlc', 'receptions'].includes(S.vue) && !$modal.innerHTML) rafraichir();
+});
+
+demarrer().catch(e => ecranSimple('Erreur au démarrage', (e && e.message) || String(e)));
 </script>
 </body>
 </html>
