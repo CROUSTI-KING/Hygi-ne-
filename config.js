@@ -1,2 +1,2 @@
-const SUPABASE_URL = 'COLLER_ICI_PROJECT_URL';
-const SUPABASE_KEY = 'COLLER_ICI_ANON_PUBLIC_KEY';
+const SUPABASE_URL = 'https://epswzcxeqxwkbpncwmuw.supabase.co';
+const SUPABASE_KEY = 'sb_publishable_Px6ykG9Ve-RHL_z4NyHtYg_UtSZDoX6';
