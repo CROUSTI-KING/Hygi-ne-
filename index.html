@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Crousti King">
+<meta name="theme-color" content="#1b7f5c">
+<title>Crousti King</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: -apple-system, Helvetica, Arial, sans-serif; background: #f3f6f4; color: #1d2b25; }
+  .page { max-width: 480px; margin: 0 auto; padding: 24px 16px; }
+  h1 { color: #1b7f5c; font-size: 26px; text-align: center; }
+  .carte { background: #fff; border-radius: 14px; padding: 20px; box-shadow: 0 2px 8px rgba(0,0,0,.08); }
+  label { display: block; margin: 14px 0 6px; font-weight: 600; }
+  input { width: 100%; padding: 14px; font-size: 17px; border: 1px solid #c7d3cd; border-radius: 10px; }
+  button { width: 100%; margin-top: 20px; padding: 15px; font-size: 18px; font-weight: 600; color: #fff; background: #1b7f5c; border: 0; border-radius: 10px; }
+  button.gris { background: #6b7b73; }
+  .erreur { color: #b3261e; margin-top: 14px; text-align: center; }
+  .cache { display: none; }
+</style>
+</head>
+<body>
+<div class="page">
+  <h1>Crousti King</h1>
+
+  <div id="ecran-connexion" class="carte">
+    <label for="email">Adresse mail</label>
+    <input id="email" type="email" autocomplete="username" autocapitalize="none">
+    <label for="mdp">Mot de passe</label>
+    <input id="mdp" type="password" autocomplete="current-password">
+    <button id="btn-connexion">Se connecter</button>
+    <div id="msg-erreur" class="erreur"></div>
+  </div>
+
+  <div id="ecran-accueil" class="carte cache">
+    <p id="bienvenue"></p>
+    <p id="role-info"></p>
+    <button id="btn-deconnexion" class="gris">Se déconnecter</button>
+  </div>
+</div>
+
+<script>
+  // A REMPLACER par les valeurs de ton projet Supabase
+  const SUPABASE_URL = 'https://epswzcxeqxwkbpncwmuw.supabase.co';
+  const SUPABASE_KEY = 'sb_publishable_Px6ykG9Ve-RHL_z4NyHtYg_UtSZDoX6';
+
+  const db = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+  const $ = (id) => document.getElementById(id);
+
+  const noms_roles = { super_admin: 'Super administrateur', admin: 'Administrateur', employe: 'Employé' };
+
+  async function afficherSelonSession() {
+    const { data: { session } } = await db.auth.getSession();
+    if (!session) {
+      $('ecran-connexion').classList.remove('cache');
+      $('ecran-accueil').classList.add('cache');
+      return;
+    }
+    const { data: profil, error } = await db.from('profils').select('nom, role, bloque').eq('id', session.user.id).single();
+    if (error || !profil) {
+      await db.auth.signOut();
+      $('msg-erreur').textContent = 'Compte introuvable. Contacte ton administrateur.';
+      return;
+    }
+    if (profil.bloque) {
+      await db.auth.signOut();
+      $('msg-erreur').textContent = 'Ton accès est bloqué.';
+      return;
+    }
+    $('bienvenue').textContent = 'Bonjour ' + profil.nom + ' !';
+    $('role-info').textContent = 'Rôle : ' + (noms_roles[profil.role] || profil.role);
+    $('ecran-connexion').classList.add('cache');
+    $('ecran-accueil').classList.remove('cache');
+  }
+
+  $('btn-connexion').addEventListener('click', async () => {
+    $('msg-erreur').textContent = '';
+    const { error } = await db.auth.signInWithPassword({
+      email: $('email').value.trim(),
+      password: $('mdp').value
+    });
+    if (error) { $('msg-erreur').textContent = 'Mail ou mot de passe incorrect.'; return; }
+    afficherSelonSession();
+  });
+
+  $('btn-deconnexion').addEventListener('click', async () => {
+    await db.auth.signOut();
+    afficherSelonSession();
+  });
+
+  afficherSelonSession();
+</script>
+</body>
+</html>
