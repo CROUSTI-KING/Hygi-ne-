@@ -90,7 +90,11 @@ input[type=checkbox] { width:28px; height:28px; flex:none; }
 @media print {
   body.pe #app, body.pe #modal { display:none !important; }
   body.pe #etiq-zone { display:block; }
-  body.pe .etiq { page-break-after:always; border-color:#000; margin:0; }
+  body.pe .etiq { page-break-after:always; border:1px solid #000; border-radius:0; margin:0; padding:2mm; width:58mm; box-sizing:border-box; }
+  body.pe .etiq-nom { font-size:15pt; }
+  body.pe .etiq-dlc { font-size:9pt; margin:2mm 0; }
+  body.pe .etiq-dlc b { font-size:15pt; }
+  body.pe .etiq-bas { font-size:7pt; color:#000; }
 }
 @media print {
   .haut .ligne, .btn, .mini, .noprint, .pied { display:none !important; }
@@ -134,8 +138,12 @@ function attendu(f) {
 const dansPlage = (f, t) => t >= Number(f.temp_min) && t <= Number(f.temp_max);
 const nomDe = x => (x && x.profils && x.profils.nom) || '';
 const resto = () => S.restos.find(r => r.id === S.rid);
-const estSuper = () => !!S.profil && S.profil.role === 'super_admin';
-const estAdmin = () => estSuper() || (!!resto() && resto().role === 'admin');
+const vraiSuper = () => !!S.profil && S.profil.role === 'super_admin';
+const modeVue = () => S.mode || 'super';
+const estSuper = () => vraiSuper() && modeVue() === 'super';
+const estAdmin = () => estSuper() || (vraiSuper() ? modeVue() === 'admin' : (!!resto() && resto().role === 'admin'));
+const JOURS = ['Lundi', 'Mardi', 'Mercredi', 'Jeudi', 'Vendredi', 'Samedi', 'Dimanche'];
+const numJour = j => (new Date(j + 'T12:00:00').getDay() + 6) % 7 + 1;
 const val = id => { const e = document.getElementById(id); return e ? e.value : ''; };
 const memo = (k, v) => { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch (e) { return null; } };
 
@@ -279,6 +287,7 @@ V.accueil = async () => {
     '<button class="carte lien-carte" data-a="aller" data-v="' + v + '"><span class="ico">' + ico + '</span><span class="txt"><b>' + esc(titre) +
     '</b><span class="sous2">' + esc(sous) + '</span>' + (bdg || '') + '</span></button>';
   const droite = estAdmin() ? '<button class="lien" data-a="aller" data-v="reglages">Réglages</button>' : '';
+  if (estAdmin() && !S.purge) { S.purge = true; purgerPhotos(); }
   let corps = '';
   const r0 = resto();
   if (estAdmin() && !estSuper() && r0 && (r0.abonnement_fin || r0.message_admin)) {
@@ -293,6 +302,8 @@ V.accueil = async () => {
   corps += '<div class="carte"><div class="grand">' + fait + ' sur ' + total + ' faits aujourd’hui</div><div class="progres"><i style="width:' + pct + '%"></i></div></div>';
   corps += '<div class="carte ligne-edit"><div><div class="sous2">Choisis ton établissement</div><b>' + esc(S.profil.nom) + '</b></div>' +
     ((estSuper() || S.restos.length > 1) ? '<button class="mini" data-a="changer">Changer</button>' : '') + '</div>';
+  if (vraiSuper()) corps += '<div class="carte"><div class="sous2">Ma vue dans ce restaurant</div><div class="choix">' +
+    [['super', 'Super admin'], ['admin', 'Administrateur'], ['employe', 'Employé']].map(m => '<button class="chip' + (modeVue() === m[0] ? ' actif' : '') + '" data-a="mode" data-m="' + m[0] + '">' + m[1] + '</button>').join('') + '</div></div>';
   if (estSuper()) corps += '<button class="btn noir" data-a="aller" data-v="super">Espace super administrateur</button>';
   corps += sect('Aujourd’hui');
   corps += carte('🌡️', 'Températures',
@@ -466,9 +477,11 @@ ACT['enregistrer-reception'] = async el => {
   } catch (e) { el.disabled = false; el.textContent = 'Enregistrer'; throw e; }
 };
 ACT['voir-photo'] = async el => {
-  const { data, error } = await db.storage.from('bons').createSignedUrl(el.dataset.v, 300);
+  const bucket = el.dataset.b || 'bons';
+  const { data, error } = await db.storage.from(bucket).createSignedUrl(el.dataset.v, 300);
   if (error) throw error;
-  modal('<h2>Bon de livraison</h2><img src="' + esc(data.signedUrl) + '" alt="Bon de livraison"><button class="btn" style="margin-top:14px" data-a="fermer">Fermer</button>');
+  const titre = bucket === 'nettoyages' ? 'Photo du nettoyage' : 'Bon de livraison';
+  modal('<h2>' + titre + '</h2><img src="' + esc(data.signedUrl) + '" alt="' + titre + '"><button class="btn" style="margin-top:14px" data-a="fermer">Fermer</button>');
 };
 
 /* ---------------- DLC ---------------- */
@@ -479,8 +492,9 @@ V.dlc = async () => {
   const lignes = data.map(x => {
     const b = x.dlc < J ? badge('Périmé · ' + dateFr(x.dlc), 'rouge') : (x.dlc === J ? badge('DLC aujourd’hui') : badge('DLC ' + dateFr(x.dlc), 'noir'));
     return '<div class="carte"><b>' + esc(x.produit) + '</b><div class="sous2">' + esc(x.type_nom || 'Produit') + ' · ouvert le ' + dateFr(x.date_ouverture) +
-      (nomDe(x) ? ' · ' + esc(nomDe(x)) : '') + '</div><div class="rang">' + b + '<button class="mini" data-a="dlc-fin" data-id="' + x.id + '">Terminé / jeté</button></div></div>';
+      (nomDe(x) ? ' · ' + esc(nomDe(x)) : '') + '</div><div class="rang">' + b + '<button class="mini" data-a="reimprimer" data-id="' + x.id + '">Réimprimer</button><button class="mini" data-a="dlc-fin" data-id="' + x.id + '">Terminé / jeté</button></div></div>';
   }).join('') || '<p class="vide">Aucun produit en cours.</p>';
+  S.cache.dlcs = data;
   return page(entete('Étiquettes DLC', 'Produits en cours', { retour: true }),
     bouton('Nouvelle étiquette', 'aller', 'data-v="dlc-form"') + sect('En cours') + lignes);
 };
@@ -520,16 +534,26 @@ ACT['enregistrer-dlc'] = async el => {
 };
 const etiquetteHtml = e => '<div class="etiq"><div class="etiq-nom">' + esc(e.produit) + '</div>' +
   '<div class="etiq-dlc">À consommer avant le<br><b>' + dateFr(e.dlc) + '</b></div>' +
-  '<div class="etiq-bas">Préparé le ' + dateFr(e.jour) + ' à ' + esc(e.heure) + '<br>Par ' + esc(e.par) + '</div></div>';
+  '<div class="etiq-bas">Préparé le ' + dateFr(e.jour) + (e.heure ? ' à ' + esc(e.heure) : '') + '<br>Par ' + esc(e.par) + '</div></div>';
+ACT.reimprimer = el => {
+  const x = (S.cache.dlcs || []).find(d => d.id === el.dataset.id); if (!x) return;
+  S.etiq = { produit: x.produit, dlc: x.dlc, jour: x.date_ouverture, heure: x.cree_le ? heureDe(x.cree_le) : '', par: nomDe(x) || S.profil.nom, n: 1 };
+  modal('<h2>Réimprimer</h2>' + etiquetteHtml(S.etiq) + '<label for="dn2">Nombre d’étiquettes</label><input id="dn2" type="number" inputmode="numeric" min="1" max="20" value="1">' +
+    '<button class="btn" style="margin-top:14px" data-a="imprimer-etiq">Imprimer</button><button class="btn clair" data-a="fermer">Fermer</button>');
+};
 ACT['imprimer-etiq'] = () => {
   const e = S.etiq; if (!e) return;
+  if (document.getElementById('dn2')) e.n = Math.min(20, Math.max(1, parseInt(val('dn2'), 10) || 1));
+  let st = document.getElementById('etiq-page');
+  if (!st) { st = document.createElement('style'); st.id = 'etiq-page'; document.head.appendChild(st); }
+  st.textContent = '@page { size: 62mm auto; margin: 2mm; }';
   let z = document.getElementById('etiq-zone');
   if (!z) { z = document.createElement('div'); z.id = 'etiq-zone'; document.body.appendChild(z); }
   z.innerHTML = Array(e.n).fill(etiquetteHtml(e)).join('');
   document.body.classList.add('pe');
   window.print();
 };
-window.addEventListener('afterprint', () => document.body.classList.remove('pe'));
+window.addEventListener('afterprint', () => { document.body.classList.remove('pe'); const st = document.getElementById('etiq-page'); if (st) st.remove(); });
 ACT['fin-etiq'] = async () => { S.etiq = null; fermer(); await aller('dlc'); };
 ACT['dlc-fin'] = async el => {
   const { error } = await db.from('dlc_produits').update({ termine: true }).eq('id', el.dataset.id);
@@ -549,6 +573,7 @@ V.nettoyage = async () => {
       const haut = '<b>' + esc(x.t.nom) + '</b><div class="sous2">' + esc(FREQ[x.t.frequence] || '') + '</div>' + (x.t.description ? '<div style="margin-top:6px">' + esc(x.t.description) + '</div>' : '');
       if (x.fait) return '<div class="carte">' + haut + '<div class="rang">' + badge('Fait', 'vert') +
         '<span class="sous2">' + esc(nomDe(x.dern)) + ' à ' + heureDe(x.dern.valide_le) + '</span>' +
+        (x.dern.photo && estAdmin() ? '<button class="mini" data-a="voir-photo" data-b="nettoyages" data-v="' + esc(x.dern.photo) + '">Photo</button>' : '') +
         (estAdmin() ? '<button class="mini rouge" data-a="annuler-net" data-id="' + x.dern.id + '">Annuler</button>' : '') + '</div></div>';
       return '<div class="carte">' + haut + '<div class="rang"><button class="mini" style="background:var(--j)" data-a="valider-net" data-id="' + x.t.id + '">Valider</button></div></div>';
     }).join('');
@@ -556,12 +581,36 @@ V.nettoyage = async () => {
   if (!D.taches.length) corps = '<p class="vide">Aucune tâche prévue aujourd’hui.' + (estAdmin() ? ' Ajoute-en dans Réglages.' : '') + '</p>';
   return page(entete('Nettoyage', 'Plan du jour', { retour: true }), corps);
 };
-ACT['valider-net'] = async el => {
-  el.disabled = true;
-  const { error } = await db.from('nettoyages_valides').insert({ restaurant_id: S.rid, tache_id: el.dataset.id, utilisateur_id: S.profil.id, jour: jourStr() });
-  if (error) { el.disabled = false; throw error; }
-  await rafraichir();
+ACT['valider-net'] = el => {
+  S.netId = el.dataset.id;
+  modal('<h2>Photo du nettoyage</h2><p class="sous2">Prends en photo l’endroit nettoyé. La photo est effacée automatiquement après 30 jours.</p>' +
+    '<input id="np" type="file" accept="image/*" capture="environment">' +
+    '<button class="btn" style="margin-top:16px" data-a="valider-net-photo">Valider avec la photo</button><button class="btn clair" data-a="fermer">Annuler</button>');
 };
+ACT['valider-net-photo'] = async el => {
+  const f = document.getElementById('np').files[0];
+  if (!f) return alerte('Photo manquante', 'Prends une photo avant de valider.');
+  el.disabled = true; el.textContent = 'Enregistrement…';
+  try {
+    const blob = await compresser(f);
+    const chemin = S.rid + '/' + S.netId + '-' + Date.now() + '.jpg';
+    const up = await db.storage.from('nettoyages').upload(chemin, blob, { contentType: 'image/jpeg' });
+    if (up.error) throw up.error;
+    const { error } = await db.from('nettoyages_valides').insert({ restaurant_id: S.rid, tache_id: S.netId, utilisateur_id: S.profil.id, jour: jourStr(), photo: chemin });
+    if (error) throw error;
+    fermer(); await rafraichir();
+  } catch (e) { el.disabled = false; el.textContent = 'Valider avec la photo'; throw e; }
+};
+async function purgerPhotos() {
+  try {
+    const lim = new Date(Date.now() - 30 * 86400000).toISOString();
+    const { data } = await db.from('nettoyages_valides').select('id, photo, valide_le').eq('restaurant_id', S.rid).order('valide_le').limit(300);
+    const vieux = (data || []).filter(x => x.photo && x.valide_le < lim);
+    if (!vieux.length) return;
+    await db.storage.from('nettoyages').remove(vieux.map(x => x.photo));
+    for (const x of vieux) await db.from('nettoyages_valides').update({ photo: null }).eq('id', x.id);
+  } catch (e) { /* silencieux */ }
+}
 ACT['annuler-net'] = async el => {
   const { error } = await db.from('nettoyages_valides').delete().eq('id', el.dataset.id);
   if (error) throw error;
@@ -580,21 +629,21 @@ V.reglages = async () => {
     db.from('fermetures_exceptionnelles').select('*').eq('restaurant_id', r).order('date_debut'),
     db.from('taches_nettoyage').select('*').eq('restaurant_id', r).eq('actif', true).order('zone').order('nom'),
     db.from('types_etiquettes').select('*').eq('restaurant_id', r).order('nom'),
-    db.from('horaires_employes').select('*').eq('restaurant_id', r),
+    db.from('planning_employes').select('*').eq('restaurant_id', r),
     db.from('fournisseurs').select('*').eq('restaurant_id', r).order('nom'),
     db.from('produits_fournisseur').select('*').eq('restaurant_id', r)
   ]);
   for (const x of rep) if (x.error) throw x.error;
   const [eq, fr, he, fj, fe, ta, ty, ho, fo, pr] = rep.map(x => x.data);
   S.cache.frigos = fr;
-  const prevus = {}; ho.forEach(h => { prevus[h.profil_id] = h.heure; });
-  S.cache.prevus = prevus;
+  const prevus = {}; S.cache.plan = ho;
+  ho.slice().sort((a, b) => a.jour_semaine - b.jour_semaine).forEach(h => { prevus[h.profil_id] = (prevus[h.profil_id] ? prevus[h.profil_id] + ', ' : '') + JOURS[h.jour_semaine - 1].slice(0, 3) + ' ' + h.heure; });
   const FREQ = { quotidien: 'Chaque jour', hebdomadaire: 'Chaque semaine', mensuel: 'Chaque mois' };
   const ligne = (titre, sous, retirer, edit) => '<div class="carte ligne-edit"><' + (edit ? 'button' : 'div') + ' class="infos" ' + (edit || '') + '><b>' + esc(titre) + '</b>' +
     (sous ? '<div class="sous2">' + esc(sous) + '</div>' : '') + '</' + (edit ? 'button' : 'div') + '>' + (retirer || '') + '</div>';
   const ret = (act, id) => '<button class="retirer" data-a="' + act + '" data-id="' + id + '">Retirer</button>';
   let c = sect('Équipe');
-  c += eq.map(m => ligne(nomDe(m) || 'Sans nom', (m.role === 'admin' ? 'Administrateur' : 'Employé') + ' · ' + (prevus[m.profil_id] ? 'arrive à ' + prevus[m.profil_id] : 'pas d’heure d’arrivée') + ' · toucher pour modifier',
+  c += eq.map(m => ligne(nomDe(m) || 'Sans nom', (m.role === 'admin' ? 'Administrateur' : 'Employé') + ' · ' + (prevus[m.profil_id] ? prevus[m.profil_id] : 'pas d’emploi du temps') + ' · toucher pour modifier',
     (m.profil_id !== S.profil.id && (m.role === 'employe' || estSuper())) ? ret('retirer-membre', m.profil_id) : '', 'data-a="modal-horaire" data-id="' + m.profil_id + '"')).join('');
   c += bouton('Ajouter une personne', 'modal-personne', '', 'clair');
   c += sect('Équipements à relever');
@@ -877,33 +926,55 @@ V.commande = async () => {
     '<p class="vide">Aucun fournisseur. ' + (estAdmin() ? 'Ajoute-en dans Réglages.' : 'Demande à ton administrateur.') + '</p>';
   return page(entete('Passer la commande', 'Produits à commander', { retour: true }), c);
 };
-ACT['choisir-four'] = el => aller('commande-four', { id: el.dataset.id });
+ACT.mode = async el => { S.mode = el.dataset.m; await rafraichir(); };
+ACT['choisir-four'] = el => { S.cmd = null; return aller('commande-four', { id: el.dataset.id }); };
 V['commande-four'] = async p => {
-  const [f, pr] = await Promise.all([
-    db.from('fournisseurs').select('*').eq('id', p.id).single(),
-    db.from('produits_fournisseur').select('*').eq('fournisseur_id', p.id).order('nom')
-  ]);
-  if (f.error) throw f.error; if (pr.error) throw pr.error;
-  S.cache.prodsFour = pr.data;
-  const liste = pr.data.map(x => '<div class="carte"><label class="coche" for="ck-' + x.id + '"><input type="checkbox" id="ck-' + x.id + '"> ' + esc(x.nom) + '</label>' +
-    '<input id="q-' + x.id + '" placeholder="Quantité (ex. 2 cartons)" autocomplete="off" style="margin-top:10px"></div>').join('') ||
-    '<p class="vide">Aucun produit pour ce fournisseur. ' + (estAdmin() ? 'Ajoute-en dans Réglages.' : '') + '</p>';
-  return page(entete(f.data.nom, 'Coche ce qu’il faut commander', { retour: true }), liste +
-    (pr.data.length ? '<button class="btn" data-a="ajouter-commande">Ajouter à la commande</button>' : ''));
+  if (!S.cmd || S.cmd.fid !== p.id) {
+    const [f, pr] = await Promise.all([
+      db.from('fournisseurs').select('*').eq('id', p.id).single(),
+      db.from('produits_fournisseur').select('*').eq('fournisseur_id', p.id).order('nom')
+    ]);
+    if (f.error) throw f.error; if (pr.error) throw pr.error;
+    S.cmd = { fid: p.id, nom: f.data.nom, prods: pr.data, i: 0, lignes: [] };
+  }
+  const C = S.cmd;
+  if (!C.prods.length) return page(entete(C.nom, 'Aucun produit', { retour: true }), '<p class="vide">Aucun produit pour ce fournisseur. ' + (estAdmin() ? 'Ajoute-en dans Réglages.' : '') + '</p>');
+  if (C.i >= C.prods.length) {
+    return page(entete(C.nom, 'Récapitulatif', { retour: true }),
+      '<div class="carte"><b>' + (C.lignes.length ? C.lignes.length + ' produit(s) à commander' : 'Rien à commander') + '</b>' +
+      C.lignes.map(l => '<div class="sous2" style="margin-top:8px;font-size:18px">' + esc(l.nom) + ' · <b>' + esc(l.quantite) + '</b></div>').join('') + '</div>' +
+      (C.lignes.length ? '<button class="btn" data-a="envoyer-commande">Envoyer la commande</button>' : '') +
+      '<button class="btn clair" data-a="cmd-recommencer">Recommencer</button>');
+  }
+  const x = C.prods[C.i];
+  return page(entete(C.nom, 'Produit ' + (C.i + 1) + ' sur ' + C.prods.length, { retour: true }),
+    '<div class="carte" style="text-align:center;padding:28px 16px"><div style="font-size:34px;font-weight:800;line-height:1.15">' + esc(x.nom) + '</div></div>' +
+    '<label for="cq">Quantité à commander</label><input id="cq" autocomplete="off" style="font-size:26px;text-align:center" placeholder="Ex. 2 cartons">' +
+    '<button class="btn" style="margin-top:18px" data-a="cmd-suivant">Suivant</button>' +
+    '<button class="btn clair" data-a="cmd-non">✕ Pas besoin</button>' +
+    (C.i > 0 ? '<button class="btn clair" data-a="cmd-prec">← Produit précédent</button>' : ''));
 };
-ACT['ajouter-commande'] = async el => {
-  const lignes = [];
-  (S.cache.prodsFour || []).forEach(p => {
-    const ck = document.getElementById('ck-' + p.id);
-    if (ck && ck.checked) lignes.push({ restaurant_id: S.rid, fournisseur_id: p.fournisseur_id, produit_id: p.id, quantite: val('q-' + p.id).trim() || null, utilisateur_id: S.profil.id });
-  });
-  if (!lignes.length) return alerte('Rien de coché', 'Coche au moins un produit.');
-  el.disabled = true;
+const cmdAvance = async () => { S.cmd.i++; await rafraichir(); };
+ACT['cmd-suivant'] = async () => {
+  const q = val('cq').trim(); if (!q) return alerte('Quantité manquante', 'Écris la quantité, ou touche « Pas besoin ».');
+  const x = S.cmd.prods[S.cmd.i];
+  S.cmd.lignes = S.cmd.lignes.filter(l => l.produit_id !== x.id).concat([{ produit_id: x.id, nom: x.nom, quantite: q }]);
+  await cmdAvance();
+};
+ACT['cmd-non'] = async () => { const x = S.cmd.prods[S.cmd.i]; S.cmd.lignes = S.cmd.lignes.filter(l => l.produit_id !== x.id); await cmdAvance(); };
+ACT['cmd-prec'] = async () => { S.cmd.i = Math.max(0, S.cmd.i - 1); await rafraichir(); };
+ACT['cmd-recommencer'] = async () => { S.cmd.i = 0; S.cmd.lignes = []; await rafraichir(); };
+ACT['envoyer-commande'] = async el => {
+  const C = S.cmd; el.disabled = true;
   try {
-    for (const l of lignes) { const { error } = await db.from('commandes_lignes').insert(l); if (error) throw error; }
+    for (const l of C.lignes) {
+      const { error } = await db.from('commandes_lignes').insert({ restaurant_id: S.rid, fournisseur_id: C.fid, produit_id: l.produit_id, quantite: l.quantite, utilisateur_id: S.profil.id });
+      if (error) throw error;
+    }
   } finally { el.disabled = false; }
+  const n = C.lignes.length; S.cmd = null;
   await aller('commande');
-  alerte('Ajouté', lignes.length + (lignes.length > 1 ? ' produits ajoutés' : ' produit ajouté') + ' à la commande. L’administrateur la verra.');
+  alerte('Commande envoyée', n + (n > 1 ? ' produits ajoutés' : ' produit ajouté') + ' à la liste. L’administrateur la verra.');
 };
 ACT['cmd-ok'] = async el => {
   const { error } = await db.from('commandes_lignes').update({ commande: true }).eq('fournisseur_id', el.dataset.id).eq('commande', false);
@@ -953,30 +1024,34 @@ const retardDe = (prevu, iso) => { if (!prevu) return null; const d = minutesDe(
 V.badge = async p => {
   const r = S.rid, auj = jourStr(), J = (p && p.jour) || auj;
   const rep = await Promise.all([
-    db.from('horaires_employes').select('*').eq('restaurant_id', r),
+    db.from('planning_employes').select('*').eq('restaurant_id', r),
+    db.from('planning_employes').select('*, restaurants(nom)').eq('profil_id', S.profil.id),
     db.from('badgeages').select('*').eq('restaurant_id', r).eq('jour', auj).eq('profil_id', S.profil.id),
     estAdmin() ? db.from('badgeages').select('*').eq('restaurant_id', r).eq('jour', J).order('badge_le') : Promise.resolve({ data: [] }),
     estAdmin() ? db.from('acces_restaurants').select('role, profil_id, profils(nom)').eq('restaurant_id', r) : Promise.resolve({ data: [] })
   ]);
   for (const x of rep) if (x.error) throw x.error;
-  const [ho, moi, jour, equipe] = rep.map(x => x.data);
-  const prevus = {}; ho.forEach(h => { prevus[h.profil_id] = h.heure; });
-  const mien = moi[0];
+  const [plan, mon, moi, jour, equipe] = rep.map(x => x.data);
+  const prevuLe = (pid, j) => { const h = plan.find(x => x.profil_id === pid && x.jour_semaine === numJour(j)); return h ? h.heure : null; };
+  const mien = moi[0], prevuMoi = prevuLe(S.profil.id, auj);
   const etat = (prevu, b) => b ? badge('Arrivé à ' + heureDe(b.badge_le), 'noir') + (prevu ? (retardDe(prevu, b.badge_le) > 0 ? badge('En retard de ' + retardDe(prevu, b.badge_le) + ' min', 'rouge') : badge('À l’heure', 'vert')) : '') : '';
-  let c = '<div class="carte"><b>Mon arrivée</b><div class="sous2">' + (prevus[S.profil.id] ? 'Heure prévue : ' + esc(prevus[S.profil.id]) : 'Aucune heure prévue') + '</div><div class="rang">' +
-    (mien ? etat(prevus[S.profil.id], mien) : '<button class="btn" style="margin:0" data-a="aller" data-v="badge-form">Je suis arrivé</button>') + '</div></div>';
+  let c = '<div class="carte"><b>Mon arrivée aujourd’hui</b><div class="sous2">' + (prevuMoi ? 'Heure prévue : ' + esc(prevuMoi) : 'Pas prévu aujourd’hui ici') + '</div><div class="rang">' +
+    (mien ? etat(prevuMoi, mien) : '<button class="btn" style="margin:0" data-a="aller" data-v="badge-form">Je suis arrivé</button>') + '</div></div>';
   c += '<p class="sous2">Ta photo et l’heure d’arrivée sont enregistrées. Seul le gérant peut les voir.</p>';
+  c += sect('Mon emploi du temps') + (mon.slice().sort((a, b) => a.jour_semaine - b.jour_semaine).map(h =>
+    '<div class="carte ligne-edit"><div><b>' + JOURS[h.jour_semaine - 1] + '</b><div class="sous2">' + esc((h.restaurants && h.restaurants.nom) || '') + '</div></div><b style="font-size:22px">' + esc(h.heure) + '</b></div>').join('') ||
+    '<p class="vide">Aucun jour prévu pour le moment.</p>');
   if (estAdmin()) {
     c += sect('Arrivées du personnel') + '<label for="bj">Jour</label><input id="bj" type="date" value="' + J + '"><button class="btn clair" style="margin-top:12px" data-a="badge-jour">Voir ce jour</button>';
     const par = {}; jour.forEach(b => { par[b.profil_id] = par[b.profil_id] || b; });
-    const lignes = equipe.filter(m => par[m.profil_id] || prevus[m.profil_id]).map(m => {
-      const b = par[m.profil_id], prevu = prevus[m.profil_id];
-      return '<div class="carte"><b>' + esc(nomDe(m) || 'Sans nom') + '</b><div class="sous2">' + (prevu ? 'Heure prévue : ' + esc(prevu) : 'Pas d’heure prévue') + '</div><div class="rang">' +
-        (b ? etat(prevu, b) + (b.photo ? '<button class="mini" data-a="voir-badge" data-v="' + esc(b.photo) + '">Voir la photo</button>' : '') : badge(J === auj ? 'Pas encore arrivé' : 'Absent', 'rouge')) + '</div></div>';
+    const lignes = equipe.map(m => {
+      const b = par[m.profil_id], prevu = prevuLe(m.profil_id, J);
+      return '<div class="carte"><b>' + esc(nomDe(m) || 'Sans nom') + '</b><div class="sous2">' + (prevu ? 'Heure prévue : ' + esc(prevu) : 'Pas prévu ce jour') + '</div><div class="rang">' +
+        (b ? etat(prevu, b) + (b.photo ? '<button class="mini" data-a="voir-badge" data-v="' + esc(b.photo) + '">Voir la photo</button>' : '') : (prevu ? badge(J === auj ? 'Pas encore arrivé' : 'Absent', 'rouge') : '')) + '</div></div>';
     }).join('');
-    c += lignes || '<p class="vide">Aucune arrivée ni heure prévue ce jour-là. Règle les heures dans Réglages, dans l’équipe.</p>';
+    c += lignes || '<p class="vide">Aucune personne dans l’équipe.</p>';
   }
-  return page(entete(estAdmin() ? 'Arrivées du personnel' : 'Badge d’arrivée', 'Heure et photo', { retour: true }), c);
+  return page(entete(estAdmin() ? 'Arrivées du personnel' : 'Badge d’arrivée', 'Heure, photo et emploi du temps', { retour: true }), c);
 };
 ACT['badge-jour'] = () => aller('badge', { jour: val('bj') || jourStr() });
 V['badge-form'] = async () => page(entete('Je suis arrivé', 'Photo obligatoire', { retour: true }),
@@ -1007,22 +1082,18 @@ ACT['voir-badge'] = async el => {
 };
 ACT['modal-horaire'] = el => {
   S.edit = el.dataset.id;
-  const v = (S.cache.prevus || {})[S.edit] || '';
-  modal('<h2>Heure d’arrivée prévue</h2><p class="sous2">Pas d’heure de départ. Le gérant verra le retard éventuel.</p><label for="he-h">Heure</label><input id="he-h" type="time" value="' + esc(v) + '">' +
-    '<button class="btn" style="margin-top:20px" data-a="enregistrer-horaire">Enregistrer</button>' +
-    (v ? '<button class="btn clair" data-a="effacer-horaire">Aucune heure prévue</button>' : '') + '<button class="btn clair" data-a="fermer">Annuler</button>');
+  const mes = (S.cache.plan || []).filter(h => h.profil_id === S.edit);
+  modal('<h2>Emploi du temps</h2><p class="sous2">Heure d’arrivée pour chaque jour, dans ce restaurant. Laisse vide pour un jour de repos.</p>' +
+    JOURS.map((j, i) => { const h = mes.find(x => x.jour_semaine === i + 1); return '<div class="ligne-edit"><b>' + j + '</b><input id="pj' + (i + 1) + '" type="time" style="width:140px" value="' + esc(h ? h.heure : '') + '"></div>'; }).join('') +
+    '<button class="btn" style="margin-top:20px" data-a="enregistrer-horaire">Enregistrer</button><button class="btn clair" data-a="fermer">Annuler</button>');
 };
 ACT['enregistrer-horaire'] = async () => {
-  const h = val('he-h'); if (!h) return alerte('Heure manquante', 'Choisis une heure.');
-  let e = await db.from('horaires_employes').delete().eq('restaurant_id', S.rid).eq('profil_id', S.edit);
+  let e = await db.from('planning_employes').delete().eq('restaurant_id', S.rid).eq('profil_id', S.edit);
   if (e.error) throw e.error;
-  e = await db.from('horaires_employes').insert({ restaurant_id: S.rid, profil_id: S.edit, heure: h });
-  if (e.error) throw e.error;
-  fermer(); await rafraichir();
-};
-ACT['effacer-horaire'] = async () => {
-  const { error } = await db.from('horaires_employes').delete().eq('restaurant_id', S.rid).eq('profil_id', S.edit);
-  if (error) throw error;
+  for (let i = 1; i <= 7; i++) {
+    const h = val('pj' + i);
+    if (h) { e = await db.from('planning_employes').insert({ restaurant_id: S.rid, profil_id: S.edit, jour_semaine: i, heure: h }); if (e.error) throw e.error; }
+  }
   fermer(); await rafraichir();
 };
 
