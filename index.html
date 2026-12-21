@@ -149,6 +149,14 @@ const memo = (k, v) => { try { if (v === undefined) return localStorage.getItem(
 
 function modal(html) { $modal.innerHTML = '<div class="voile" data-a="fermer-voile"><div class="fenetre">' + html + '</div></div>'; }
 function fermer() { $modal.innerHTML = ''; }
+// confirmation dans l'application (les fenêtres du navigateur peuvent être bloquées sur iPhone)
+function confirmer(msg) {
+  return new Promise(ok => {
+    S.confCb = ok;
+    modal('<h2>Confirmer</h2><p>' + esc(msg) + '</p><button class="btn" data-a="conf-oui">Oui, confirmer</button><button class="btn clair" data-a="conf-non">Annuler</button>');
+  });
+}
+const repondre = r => { const f = S.confCb; S.confCb = null; fermer(); if (f) f(r); };
 function alerte(titre, msg) { modal('<h2>' + esc(titre) + '</h2><p>' + esc(msg) + '</p><button class="btn" data-a="fermer">OK</button>'); }
 const erreur = e => alerte('Erreur', (e && e.message) ? e.message : String(e));
 
@@ -494,7 +502,7 @@ ACT['enregistrer-reception'] = async el => {
 };
 ACT['suppr-reception'] = async el => {
   if (!estAdmin()) return;
-  if (!confirm('Supprimer cette réception ? Elle disparaîtra aussi du dossier sanitaire. C’est définitif.')) return;
+  if (!await confirmer('Supprimer cette réception ? Elle disparaîtra aussi du dossier sanitaire. C’est définitif.')) return;
   const { data, error } = await db.from('receptions').delete().eq('id', el.dataset.id).select('id, photo_bon');
   if (error) throw error;
   if (!data || !data.length) throw new Error('La réception n’a pas été supprimée. Vérifie que le bloc SQL de suppression a bien été lancé dans Supabase.');
@@ -703,7 +711,7 @@ V.reglages = async () => {
 };
 
 const retirerGen = (table, champ, msg, patch) => async el => {
-  if (msg && !confirm(msg)) return;
+  if (msg && !await confirmer(msg)) return;
   const q = patch ? db.from(table).update(patch) : db.from(table).delete();
   const { error } = await q.eq(champ, el.dataset.id);
   if (error) throw error;
@@ -715,7 +723,7 @@ ACT['retirer-heure'] = retirerGen('heures_releve', 'id');
 ACT['retirer-fermeture'] = retirerGen('fermetures_exceptionnelles', 'id');
 ACT['retirer-type'] = retirerGen('types_etiquettes', 'id');
 ACT['retirer-membre'] = async el => {
-  if (!confirm('Retirer cette personne de l’établissement ?')) return;
+  if (!await confirmer('Retirer cette personne de l’établissement ?')) return;
   const { error } = await db.from('acces_restaurants').delete().eq('profil_id', el.dataset.id).eq('restaurant_id', S.rid);
   if (error) throw error;
   await rafraichir();
@@ -885,14 +893,14 @@ V.super = async () => {
 };
 ACT['bloquer-resto'] = async el => {
   const b = el.dataset.v === '1';
-  if (b && !confirm('Bloquer cet établissement ? Plus personne ne pourra s’y connecter.')) return;
+  if (b && !await confirmer('Bloquer cet établissement ? Plus personne ne pourra s’y connecter.')) return;
   const { error } = await db.from('restaurants').update({ bloque: b }).eq('id', el.dataset.id);
   if (error) throw error;
   await chargerRestos(); await rafraichir();
 };
 ACT['bloquer-user'] = async el => {
   const b = el.dataset.v === '1';
-  if (b && !confirm('Bloquer cette personne ?')) return;
+  if (b && !await confirmer('Bloquer cette personne ?')) return;
   const { error } = await db.from('profils').update({ bloque: b }).eq('id', el.dataset.id);
   if (error) throw error;
   await rafraichir();
@@ -919,7 +927,7 @@ ACT['enregistrer-nom'] = async () => {
   await chargerRestos(); fermer(); await rafraichir();
 };
 ACT.corbeille = async el => {
-  if (!confirm('Mettre cet établissement à la corbeille ? Plus personne n’y aura accès, mais les données sont conservées et tu pourras le restaurer.')) return;
+  if (!await confirmer('Mettre cet établissement à la corbeille ? Plus personne n’y aura accès, mais les données sont conservées et tu pourras le restaurer.')) return;
   const { error } = await db.from('restaurants').update({ archive: true, bloque: true }).eq('id', el.dataset.id);
   if (error) throw error;
   await chargerRestos(); await rafraichir();
@@ -1107,7 +1115,7 @@ ACT['ajouter-zone'] = async () => {
   await afficherProduits(S.edit);
 };
 ACT['retirer-zone'] = async el => {
-  if (!confirm('Retirer cette zone ? Ses produits sont gardés, en « Sans zone ».')) return;
+  if (!await confirmer('Retirer cette zone ? Ses produits sont gardés, en « Sans zone ».')) return afficherProduits(S.edit);
   const { error } = await db.from('zones_fournisseur').delete().eq('id', el.dataset.id);
   if (error) throw error;
   await afficherProduits(S.edit);
@@ -1276,7 +1284,9 @@ ACT.imprimer = () => window.print();
 
 /* ---------------- actions generales ---------------- */
 ACT.fermer = () => fermer();
-ACT['fermer-voile'] = async () => { fermer(); if (S.etiq) { S.etiq = null; await aller('dlc'); } };
+ACT['conf-oui'] = () => repondre(true);
+ACT['conf-non'] = () => repondre(false);
+ACT['fermer-voile'] = async () => { if (S.confCb) return repondre(false); fermer(); if (S.etiq) { S.etiq = null; await aller('dlc'); } };
 ACT.aller = el => aller(el.dataset.v);
 ACT.retour = () => { const r = RETOUR[S.vue]; return typeof r === 'function' ? r() : aller(r || 'accueil'); };
 ACT.rafraichir = () => rendre(false);
