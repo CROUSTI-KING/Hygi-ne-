@@ -164,7 +164,8 @@ const sect = t => '<h3 class="sect">' + esc(t) + '</h3>';
 const bouton = (txt, act, extra = '', cl = '') => '<button class="btn ' + cl + '" data-a="' + act + '" ' + extra + '>' + esc(txt) + '</button>';
 
 /* ---------------- navigation ---------------- */
-const RETOUR = { clavier:'temperatures', 'reception-form':'receptions', 'dlc-form':'dlc', demande:'reglages', 'commande-four':'commande', 'badge-form':'badge' };
+const RETOUR = { clavier:'temperatures', 'reception-form':'receptions', 'dlc-form':'dlc', demande:'reglages', 'commande-four':'commande', 'badge-form':'badge',
+  'commande-zone': () => aller('commande-four', { id: S.p.id }) };
 async function rendre(garder) {
   const y = garder ? window.scrollY : 0;
   if (!garder) $app.innerHTML = '<div class="charge">Chargement…</div>';
@@ -209,9 +210,16 @@ async function chargerJour() {
     const fait = !!dern && dern.jour === J;
     const fen = t.frequence === 'hebdomadaire' ? 7 : (t.frequence === 'mensuel' ? 30 : 0);
     const due = fait || t.frequence === 'quotidien' || !dern || dern.jour <= ajouteJours(J, -fen);
-    if (due) taches.push({ t, fait, dern: fait ? dern : null });
+    if (due) taches.push({ t, fait, dern: fait ? dern : null, maintenant: fait || !t.heure || t.heure <= maintenant });
   }
-  return { J, fr, creneau, ferme, re, parFrigo, aFaire, taches, dl, nbRec: rc.length };
+  taches.sort((a, b) => (a.t.heure || '00:00').localeCompare(b.t.heure || '00:00'));
+  // ce qui est deja du a cette heure-ci (les relevés et tâches plus tard ne comptent pas encore)
+  const tempDu = !heures.length || heures.some(h => h <= maintenant);
+  const plusTard = [];
+  if (fr.length) heures.filter(h => h > maintenant).forEach(h => plusTard.push(h));
+  taches.filter(x => !x.fait && !x.maintenant).forEach(x => plusTard.push(x.t.heure));
+  plusTard.sort();
+  return { J, fr, creneau, ferme, re, parFrigo, aFaire, taches, dl, nbRec: rc.length, tempDu, prochain: plusTard[0] || null };
 }
 
 /* ---------------- ecrans de connexion ---------------- */
@@ -276,12 +284,17 @@ async function demarrer(msg) {
 /* ---------------- accueil ---------------- */
 V.accueil = async () => {
   const D = await chargerJour();
-  const total = D.ferme ? 0 : D.fr.length + D.taches.length;
-  const fait = D.ferme ? 0 : (D.fr.length - D.aFaire.length) + D.taches.filter(x => x.fait).length;
-  const pct = total ? Math.round(100 * fait / total) : 0;
+  const netDus = D.taches.filter(x => x.maintenant);
+  const total = D.ferme ? 0 : (D.tempDu ? D.fr.length : 0) + netDus.length;
+  const fait = D.ferme ? 0 : (D.tempDu ? D.fr.length - D.aFaire.length : 0) + netDus.filter(x => x.fait).length;
+  const pct = total ? Math.round(100 * fait / total) : 100;
   const dlcAuj = D.dl.filter(x => x.dlc === D.J).length;
   const dlcPer = D.dl.filter(x => x.dlc < D.J).length;
-  const netAFaire = D.taches.filter(x => !x.fait).length;
+  const netAFaire = netDus.filter(x => !x.fait).length;
+  const netPlusTard = D.taches.filter(x => !x.maintenant).length;
+  const toutFait = fait >= total;
+  const titreJour = !toutFait ? fait + ' sur ' + total + ' faits pour le moment'
+    : (D.prochain ? (total ? 'Tout est fait pour le moment' : 'Rien à faire pour le moment') : 'Tout est fait aujourd’hui');
   const dateLongue = new Date().toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' });
   const carte = (ico, titre, sous, bdg, v) =>
     '<button class="carte lien-carte" data-a="aller" data-v="' + v + '"><span class="ico">' + ico + '</span><span class="txt"><b>' + esc(titre) +
@@ -299,7 +312,9 @@ V.accueil = async () => {
     }
   }
   if (D.ferme) corps += '<div class="carte"><b>Fermé aujourd’hui</b><p class="sous2">Rien n’est attendu et les rappels sont coupés.</p></div>';
-  corps += '<div class="carte"><div class="grand">' + fait + ' sur ' + total + ' faits aujourd’hui</div><div class="progres"><i style="width:' + pct + '%"></i></div></div>';
+  if (!D.ferme) corps += '<div class="carte"><div class="grand">' + (toutFait ? '✅ ' : '') + esc(titreJour) + '</div>' +
+    (D.prochain ? '<div class="sous2" style="margin-top:6px">Prochaine tâche à ' + esc(D.prochain) + '</div>' : '') +
+    '<div class="progres"><i style="width:' + pct + '%"></i></div></div>';
   corps += '<div class="carte ligne-edit"><div><div class="sous2">Choisis ton établissement</div><b>' + esc(S.profil.nom) + '</b></div>' +
     ((estSuper() || S.restos.length > 1) ? '<button class="mini" data-a="changer">Changer</button>' : '') + '</div>';
   if (vraiSuper()) corps += '<div class="carte"><div class="sous2">Ma vue dans ce restaurant</div><div class="choix">' +
@@ -308,12 +323,12 @@ V.accueil = async () => {
   corps += sect('Aujourd’hui');
   corps += carte('🌡️', 'Températures',
     D.fr.length ? 'Relevé de ' + (D.creneau || 'la journée') + ' : ' + (D.fr.length - D.aFaire.length) + ' sur ' + D.fr.length : 'Aucun équipement configuré',
-    D.fr.length ? (D.aFaire.length ? badge(D.aFaire.length + ' à faire') : badge('Tout est fait', 'vert')) : '', 'temperatures');
+    D.fr.length ? (!D.tempDu ? badge('À faire à ' + D.creneau, 'noir') : (D.aFaire.length ? badge(D.aFaire.length + ' à faire') : badge('Tout est fait', 'vert'))) : '', 'temperatures');
   corps += carte('📦', 'Réceptions', D.nbRec + ' aujourd’hui', '', 'receptions');
   corps += carte('🏷️', 'Étiquettes DLC', D.dl.length + (D.dl.length > 1 ? ' produits en cours' : ' produit en cours'),
     dlcPer ? badge(dlcPer + (dlcPer > 1 ? ' périmés' : ' périmé'), 'rouge') : (dlcAuj ? badge(dlcAuj + ' DLC ce soir') : ''), 'dlc');
-  corps += carte('✨', 'Nettoyage', 'Du jour : ' + D.taches.filter(x => x.fait).length + ' sur ' + D.taches.length,
-    D.taches.length ? (netAFaire ? badge(netAFaire + ' à faire') : badge('Tout est fait', 'vert')) : '', 'nettoyage');
+  corps += carte('✨', 'Nettoyage', 'Du jour : ' + D.taches.filter(x => x.fait).length + ' sur ' + D.taches.length + (netPlusTard ? ' · ' + netPlusTard + ' plus tard' : ''),
+    D.taches.length ? (netAFaire ? badge(netAFaire + ' à faire') : badge(netPlusTard ? 'À jour pour le moment' : 'Tout est fait', 'vert')) : '', 'nettoyage');
   corps += carte('🛒', 'Passer la commande', 'Produits à commander aux fournisseurs', '', 'commande');
   corps += carte('⏱️', estAdmin() ? 'Arrivées du personnel' : 'Badge d’arrivée', 'Heure d’arrivée avec photo', '', 'badge');
   corps += '<button class="btn" data-a="aller" data-v="dossier">Contrôle sanitaire : préparer le dossier</button>';
@@ -433,7 +448,8 @@ V.receptions = async () => {
   const lignes = data.map(x => '<div class="carte"><b>' + esc(x.fournisseur) + '</b><div class="sous2">' + dateHeure(x.recu_le) +
     (nomDe(x) ? ' · ' + esc(nomDe(x)) : '') + '</div><div class="rang">' + (x.temperature != null ? badge(deg(x.temperature), 'noir') : '') +
     badge(x.conforme ? 'Conforme' : 'Non conforme', x.conforme ? 'vert' : 'rouge') +
-    (x.photo_bon ? '<button class="mini" data-a="voir-photo" data-v="' + esc(x.photo_bon) + '">Voir le bon</button>' : '') + '</div>' +
+    (x.photo_bon ? '<button class="mini" data-a="voir-photo" data-v="' + esc(x.photo_bon) + '">Voir le bon</button>' : '') +
+    (estAdmin() ? '<button class="mini rouge" data-a="suppr-reception" data-id="' + x.id + '">Supprimer</button>' : '') + '</div>' +
     (x.remarque ? '<div class="sous2" style="margin-top:8px">' + esc(x.remarque) + '</div>' : '') + '</div>').join('') ||
     '<p class="vide">Aucune réception pour le moment.</p>';
   return page(entete('Réceptions', 'Marchandise reçue', { retour: true }),
@@ -475,6 +491,15 @@ ACT['enregistrer-reception'] = async el => {
     if (error) throw error;
     await aller('receptions');
   } catch (e) { el.disabled = false; el.textContent = 'Enregistrer'; throw e; }
+};
+ACT['suppr-reception'] = async el => {
+  if (!estAdmin()) return;
+  if (!confirm('Supprimer cette réception ? Elle disparaîtra aussi du dossier sanitaire. C’est définitif.')) return;
+  const { data, error } = await db.from('receptions').delete().eq('id', el.dataset.id).select('id, photo_bon');
+  if (error) throw error;
+  if (!data || !data.length) throw new Error('La réception n’a pas été supprimée. Vérifie que le bloc SQL de suppression a bien été lancé dans Supabase.');
+  if (data[0].photo_bon) { try { await db.storage.from('bons').remove([data[0].photo_bon]); } catch (e) { /* la photo reste, sans gravité */ } }
+  await rafraichir();
 };
 ACT['voir-photo'] = async el => {
   const bucket = el.dataset.b || 'bons';
@@ -570,12 +595,13 @@ V.nettoyage = async () => {
   let corps = '';
   Object.keys(zones).forEach(z => {
     corps += sect(z) + zones[z].map(x => {
-      const haut = '<b>' + esc(x.t.nom) + '</b><div class="sous2">' + esc(FREQ[x.t.frequence] || '') + '</div>' + (x.t.description ? '<div style="margin-top:6px">' + esc(x.t.description) + '</div>' : '');
+      const haut = '<b>' + esc(x.t.nom) + '</b><div class="sous2">' + (x.t.heure ? 'À ' + esc(x.t.heure) + ' · ' : '') + esc(FREQ[x.t.frequence] || '') + '</div>' + (x.t.description ? '<div style="margin-top:6px">' + esc(x.t.description) + '</div>' : '');
       if (x.fait) return '<div class="carte">' + haut + '<div class="rang">' + badge('Fait', 'vert') +
         '<span class="sous2">' + esc(nomDe(x.dern)) + ' à ' + heureDe(x.dern.valide_le) + '</span>' +
         (x.dern.photo && estAdmin() ? '<button class="mini" data-a="voir-photo" data-b="nettoyages" data-v="' + esc(x.dern.photo) + '">Photo</button>' : '') +
         (estAdmin() ? '<button class="mini rouge" data-a="annuler-net" data-id="' + x.dern.id + '">Annuler</button>' : '') + '</div></div>';
-      return '<div class="carte">' + haut + '<div class="rang"><button class="mini" style="background:var(--j)" data-a="valider-net" data-id="' + x.t.id + '">Valider</button></div></div>';
+      return '<div class="carte">' + haut + '<div class="rang">' + (x.maintenant ? '' : badge('Plus tard, à ' + x.t.heure, 'noir')) +
+        '<button class="mini" style="background:var(--j)" data-a="valider-net" data-id="' + x.t.id + '">Valider</button></div></div>';
     }).join('');
   });
   if (!D.taches.length) corps = '<p class="vide">Aucune tâche prévue aujourd’hui.' + (estAdmin() ? ' Ajoute-en dans Réglages.' : '') + '</p>';
@@ -659,7 +685,11 @@ V.reglages = async () => {
     '<p class="sous2">Aucune fermeture prévue (congés, travaux, jours fériés).</p>';
   c += bouton('Ajouter une fermeture', 'modal-fermeture', '', 'clair');
   c += sect('Plan de nettoyage');
-  c += ta.map(t => ligne(t.nom, (t.zone || '') + ' · ' + (FREQ[t.frequence] || '') + (t.description ? ' · ' + t.description : ''), ret('retirer-tache', t.id))).join('');
+  S.cache.taches = ta;
+  c += '<p class="sous2">Mets une heure à chaque tâche : elle ne compte comme « à faire » qu’à partir de cette heure-là.</p>';
+  c += ta.slice().sort((a, b) => (a.heure || '00:00').localeCompare(b.heure || '00:00')).map(t => ligne(t.nom,
+    (t.heure ? 'À ' + t.heure : 'Sans heure') + ' · ' + (t.zone || '') + ' · ' + (FREQ[t.frequence] || '') + (t.description ? ' · ' + t.description : '') + ' · toucher pour modifier',
+    ret('retirer-tache', t.id), 'data-a="modal-tache" data-id="' + t.id + '"')).join('');
   c += bouton('Ajouter une tâche', 'modal-tache', '', 'clair');
   c += sect('Types d’étiquettes');
   c += ty.map(t => ligne(t.nom, 'Conservation : J+' + t.jours, ret('retirer-type', t.id))).join('');
@@ -667,6 +697,7 @@ V.reglages = async () => {
   c += sect('Fournisseurs');
   c += fo.map(f => ligne(f.nom, pr.filter(p => p.fournisseur_id === f.id).length + ' produit(s) · toucher pour modifier', ret('retirer-four', f.id), 'data-a="modal-produits" data-id="' + f.id + '"')).join('');
   c += bouton('Ajouter un fournisseur', 'modal-four', '', 'clair');
+  if (S.restos.some(x => x.id !== S.rid && x.role === 'admin')) c += bouton('Copier les fournisseurs d’un autre établissement', 'modal-copier-four', '', 'clair');
   if (!estSuper()) c += sect('Établissements') + bouton('Demander un nouvel établissement', 'aller', 'data-v="demande"', 'clair');
   return page(entete('Réglages', resto().nom, { retour: true }), c);
 };
@@ -767,15 +798,25 @@ ACT['enregistrer-fermeture'] = async () => {
   if (error) throw error;
   fermer(); await rafraichir();
 };
-ACT['modal-tache'] = () => modal('<h2>Ajouter une tâche</h2>' + champ('mt-n', 'Tâche') +
-  '<label for="mt-z">Zone (écris ce que tu veux)</label><input id="mt-z" list="zones" autocomplete="off" placeholder="Cuisine, Salle, Terrasse…"><datalist id="zones"><option value="Cuisine"><option value="Salle"><option value="Toilette"><option value="Stockage"></datalist>' +
-  '<label for="mt-d">Description (facultatif)</label><textarea id="mt-d" placeholder="Ce qu’il faut faire, étape par étape"></textarea>' +
-  '<label for="mt-f">Fréquence</label><select id="mt-f"><option value="quotidien">Chaque jour</option><option value="hebdomadaire">Chaque semaine</option><option value="mensuel">Chaque mois</option></select>' +
-  fin('enregistrer-tache', 'Ajouter'));
+ACT['modal-tache'] = el => {
+  const t = el.dataset.id ? (S.cache.taches || []).find(x => x.id === el.dataset.id) : null;
+  S.edit = t ? t.id : null;
+  const opt = (v, lib) => '<option value="' + v + '"' + (t && t.frequence === v ? ' selected' : '') + '>' + lib + '</option>';
+  modal('<h2>' + (t ? 'Modifier la tâche' : 'Ajouter une tâche') + '</h2>' + champ('mt-n', 'Tâche', 'value="' + esc(t ? t.nom : '') + '"') +
+    '<label for="mt-h">Heure à laquelle il faut la faire</label><input id="mt-h" type="time" value="' + esc(t && t.heure ? t.heure : '') + '">' +
+    '<p class="sous2">Laisse vide si elle peut se faire à n’importe quelle heure.</p>' +
+    '<label for="mt-z">Zone (écris ce que tu veux)</label><input id="mt-z" list="zones" autocomplete="off" placeholder="Cuisine, Salle, Terrasse…" value="' + esc(t ? t.zone || '' : '') + '"><datalist id="zones"><option value="Cuisine"><option value="Salle"><option value="Toilette"><option value="Stockage"></datalist>' +
+    '<label for="mt-d">Description (facultatif)</label><textarea id="mt-d" placeholder="Ce qu’il faut faire, étape par étape">' + esc(t ? t.description || '' : '') + '</textarea>' +
+    '<label for="mt-f">Fréquence</label><select id="mt-f">' + opt('quotidien', 'Chaque jour') + opt('hebdomadaire', 'Chaque semaine') + opt('mensuel', 'Chaque mois') + '</select>' +
+    fin('enregistrer-tache', t ? 'Enregistrer' : 'Ajouter'));
+};
 ACT['enregistrer-tache'] = async () => {
   const nom = val('mt-n').trim(); if (!nom) return alerte('Nom manquant', 'Indique la tâche.');
-  const { error } = await db.from('taches_nettoyage').insert({ restaurant_id: S.rid, nom, zone: val('mt-z').trim() || 'Autre', description: val('mt-d').trim() || null, frequence: val('mt-f') });
-  if (error) throw error;
+  const corps = { nom, heure: val('mt-h') || null, zone: val('mt-z').trim() || 'Autre', description: val('mt-d').trim() || null, frequence: val('mt-f') };
+  const res = S.edit ? await db.from('taches_nettoyage').update(corps).eq('id', S.edit).select('id')
+                     : await db.from('taches_nettoyage').insert(Object.assign({ restaurant_id: S.rid }, corps));
+  if (res.error) throw res.error;
+  if (S.edit && !(res.data || []).length) throw new Error('La modification n’a pas été enregistrée.');
   fermer(); await rafraichir();
 };
 ACT['modal-type'] = () => modal('<h2>Ajouter un type d’étiquette</h2>' + champ('my-n', 'Nom (sauce, viande cuite…)') +
@@ -905,18 +946,20 @@ V.commande = async () => {
   const rep = await Promise.all([
     db.from('fournisseurs').select('*').eq('restaurant_id', r).order('nom'),
     db.from('produits_fournisseur').select('*').eq('restaurant_id', r).order('nom'),
-    db.from('commandes_lignes').select('*, profils(nom)').eq('restaurant_id', r).eq('commande', false).order('cree_le')
+    db.from('commandes_lignes').select('*, profils(nom)').eq('restaurant_id', r).eq('commande', false).order('cree_le'),
+    db.from('zones_fournisseur').select('id, nom').eq('restaurant_id', r)
   ]);
   for (const x of rep) if (x.error) throw x.error;
-  const [fo, pr, li] = rep.map(x => x.data);
-  const P = {}; pr.forEach(p => { P[p.id] = p.nom; });
+  const [fo, pr, li, zo] = rep.map(x => x.data);
+  const Z = {}; zo.forEach(z => { Z[z.id] = z.nom; });
+  const P = {}, PZ = {}; pr.forEach(p => { P[p.id] = p.nom; PZ[p.id] = Z[p.zone_id] || ''; });
   let c = '';
   if (estAdmin()) {
     c += sect('À commander');
     const avec = fo.filter(f => li.some(l => l.fournisseur_id === f.id));
     c += avec.map(f => '<div class="carte"><b>' + esc(f.nom) + '</b>' + li.filter(l => l.fournisseur_id === f.id).map(l =>
       '<div class="ligne-edit" style="margin-top:10px"><div>' + esc(P[l.produit_id] || 'Produit retiré') + (l.quantite ? ' · <b>' + esc(l.quantite) + '</b>' : '') +
-      '<div class="sous2">' + esc(nomDe(l)) + '</div></div><button class="retirer" data-a="retirer-ligne" data-id="' + l.id + '">Retirer</button></div>').join('') +
+      '<div class="sous2">' + esc([PZ[l.produit_id], nomDe(l)].filter(Boolean).join(' · ')) + '</div></div><button class="retirer" data-a="retirer-ligne" data-id="' + l.id + '">Retirer</button></div>').join('') +
       '<button class="btn" style="margin:14px 0 0" data-a="cmd-ok" data-id="' + f.id + '">Marquer comme commandé</button></div>').join('') ||
       '<p class="vide">Rien à commander pour le moment.</p>';
   }
@@ -927,54 +970,58 @@ V.commande = async () => {
   return page(entete('Passer la commande', 'Produits à commander', { retour: true }), c);
 };
 ACT.mode = async el => { S.mode = el.dataset.m; await rafraichir(); };
-ACT['choisir-four'] = el => { S.cmd = null; return aller('commande-four', { id: el.dataset.id }); };
+ACT['choisir-four'] = el => aller('commande-four', { id: el.dataset.id });
+async function chargerFour(id) {
+  const rep = await Promise.all([
+    db.from('fournisseurs').select('*').eq('id', id).single(),
+    db.from('zones_fournisseur').select('*').eq('fournisseur_id', id).order('cree_le'),
+    db.from('produits_fournisseur').select('*').eq('fournisseur_id', id).order('nom')
+  ]);
+  for (const x of rep) if (x.error) throw x.error;
+  const [f, z, p] = rep.map(x => x.data);
+  const ids = new Set(z.map(x => x.id));
+  p.forEach(x => { if (!ids.has(x.zone_id)) x.zone_id = null; });
+  return { f, zones: z, prods: p };
+}
+const listeACocher = (titre, sous, fid, zone, prods) => {
+  S.cache.prodsFour = prods;
+  const liste = prods.map(x => '<div class="carte"><label class="coche" for="ck-' + x.id + '"><input type="checkbox" id="ck-' + x.id + '" data-q="q-' + x.id + '"> ' + esc(x.nom) + '</label>' +
+    '<input id="q-' + x.id + '" data-ck="ck-' + x.id + '" placeholder="Quantité (ex. 2 cartons)" autocomplete="off" style="margin-top:10px"></div>').join('') ||
+    '<p class="vide">Aucun produit ici. ' + (estAdmin() ? 'Ajoute-en dans Réglages, Fournisseurs.' : '') + '</p>';
+  return page(entete(titre, sous, { retour: true }), liste +
+    (prods.length ? '<button class="btn" data-a="ajouter-commande" data-f="' + fid + '" data-z="' + (zone || '') + '">Ajouter à la commande</button>' : ''));
+};
 V['commande-four'] = async p => {
-  if (!S.cmd || S.cmd.fid !== p.id) {
-    const [f, pr] = await Promise.all([
-      db.from('fournisseurs').select('*').eq('id', p.id).single(),
-      db.from('produits_fournisseur').select('*').eq('fournisseur_id', p.id).order('nom')
-    ]);
-    if (f.error) throw f.error; if (pr.error) throw pr.error;
-    S.cmd = { fid: p.id, nom: f.data.nom, prods: pr.data, i: 0, lignes: [] };
-  }
-  const C = S.cmd;
-  if (!C.prods.length) return page(entete(C.nom, 'Aucun produit', { retour: true }), '<p class="vide">Aucun produit pour ce fournisseur. ' + (estAdmin() ? 'Ajoute-en dans Réglages.' : '') + '</p>');
-  if (C.i >= C.prods.length) {
-    return page(entete(C.nom, 'Récapitulatif', { retour: true }),
-      '<div class="carte"><b>' + (C.lignes.length ? C.lignes.length + ' produit(s) à commander' : 'Rien à commander') + '</b>' +
-      C.lignes.map(l => '<div class="sous2" style="margin-top:8px;font-size:18px">' + esc(l.nom) + ' · <b>' + esc(l.quantite) + '</b></div>').join('') + '</div>' +
-      (C.lignes.length ? '<button class="btn" data-a="envoyer-commande">Envoyer la commande</button>' : '') +
-      '<button class="btn clair" data-a="cmd-recommencer">Recommencer</button>');
-  }
-  const x = C.prods[C.i];
-  return page(entete(C.nom, 'Produit ' + (C.i + 1) + ' sur ' + C.prods.length, { retour: true }),
-    '<div class="carte" style="text-align:center;padding:28px 16px"><div style="font-size:34px;font-weight:800;line-height:1.15">' + esc(x.nom) + '</div></div>' +
-    '<label for="cq">Quantité à commander</label><input id="cq" autocomplete="off" style="font-size:26px;text-align:center" placeholder="Ex. 2 cartons">' +
-    '<button class="btn" style="margin-top:18px" data-a="cmd-suivant">Suivant</button>' +
-    '<button class="btn clair" data-a="cmd-non">✕ Pas besoin</button>' +
-    (C.i > 0 ? '<button class="btn clair" data-a="cmd-prec">← Produit précédent</button>' : ''));
+  const { f, zones, prods } = await chargerFour(p.id);
+  if (!zones.length) return listeACocher(f.nom, 'Coche ce qu’il faut commander', f.id, '', prods);
+  const sansZone = prods.filter(x => !x.zone_id).length;
+  const carteZ = (id, nom, n) => '<button class="carte lien-carte" data-a="choisir-zone" data-f="' + f.id + '" data-z="' + id + '"><span class="txt"><b>' + esc(nom) +
+    '</b><span class="sous2">' + n + ' produit(s)</span></span></button>';
+  return page(entete(f.nom, 'Choisis une zone', { retour: true }),
+    zones.map(z => carteZ(z.id, z.nom, prods.filter(x => x.zone_id === z.id).length)).join('') +
+    (sansZone ? carteZ('sans', 'Autres produits', sansZone) : ''));
 };
-const cmdAvance = async () => { S.cmd.i++; await rafraichir(); };
-ACT['cmd-suivant'] = async () => {
-  const q = val('cq').trim(); if (!q) return alerte('Quantité manquante', 'Écris la quantité, ou touche « Pas besoin ».');
-  const x = S.cmd.prods[S.cmd.i];
-  S.cmd.lignes = S.cmd.lignes.filter(l => l.produit_id !== x.id).concat([{ produit_id: x.id, nom: x.nom, quantite: q }]);
-  await cmdAvance();
+ACT['choisir-zone'] = el => aller('commande-zone', { id: el.dataset.f, zone: el.dataset.z });
+V['commande-zone'] = async p => {
+  const { f, zones, prods } = await chargerFour(p.id);
+  const z = zones.find(x => x.id === p.zone);
+  const liste = prods.filter(x => p.zone === 'sans' ? !x.zone_id : x.zone_id === p.zone);
+  return listeACocher(f.nom, (z ? z.nom : 'Autres produits') + ' · coche ce qu’il faut commander', f.id, p.zone, liste);
 };
-ACT['cmd-non'] = async () => { const x = S.cmd.prods[S.cmd.i]; S.cmd.lignes = S.cmd.lignes.filter(l => l.produit_id !== x.id); await cmdAvance(); };
-ACT['cmd-prec'] = async () => { S.cmd.i = Math.max(0, S.cmd.i - 1); await rafraichir(); };
-ACT['cmd-recommencer'] = async () => { S.cmd.i = 0; S.cmd.lignes = []; await rafraichir(); };
-ACT['envoyer-commande'] = async el => {
-  const C = S.cmd; el.disabled = true;
+ACT['ajouter-commande'] = async el => {
+  const lignes = [];
+  (S.cache.prodsFour || []).forEach(p => {
+    const ck = document.getElementById('ck-' + p.id);
+    if (ck && ck.checked) lignes.push({ restaurant_id: S.rid, fournisseur_id: p.fournisseur_id, produit_id: p.id, quantite: val('q-' + p.id).trim() || null, utilisateur_id: S.profil.id });
+  });
+  if (!lignes.length) return alerte('Rien de coché', 'Coche au moins un produit.');
+  el.disabled = true;
   try {
-    for (const l of C.lignes) {
-      const { error } = await db.from('commandes_lignes').insert({ restaurant_id: S.rid, fournisseur_id: C.fid, produit_id: l.produit_id, quantite: l.quantite, utilisateur_id: S.profil.id });
-      if (error) throw error;
-    }
+    const { error } = await db.from('commandes_lignes').insert(lignes);
+    if (error) throw error;
   } finally { el.disabled = false; }
-  const n = C.lignes.length; S.cmd = null;
-  await aller('commande');
-  alerte('Commande envoyée', n + (n > 1 ? ' produits ajoutés' : ' produit ajouté') + ' à la liste. L’administrateur la verra.');
+  if (el.dataset.z) await aller('commande-four', { id: el.dataset.f }); else await aller('commande');
+  alerte('Ajouté', lignes.length + (lignes.length > 1 ? ' produits ajoutés' : ' produit ajouté') + ' à la commande. L’administrateur la verra.');
 };
 ACT['cmd-ok'] = async el => {
   const { error } = await db.from('commandes_lignes').update({ commande: true }).eq('fournisseur_id', el.dataset.id).eq('commande', false);
@@ -983,6 +1030,43 @@ ACT['cmd-ok'] = async el => {
 };
 ACT['retirer-ligne'] = retirerGen('commandes_lignes', 'id');
 
+/* copier les fournisseurs d'un autre établissement */
+ACT['modal-copier-four'] = () => {
+  const autres = S.restos.filter(r => r.id !== S.rid && r.role === 'admin');
+  if (!autres.length) return alerte('Aucun autre établissement', 'Tu dois être administrateur d’au moins un autre établissement pour copier ses fournisseurs.');
+  modal('<h2>Copier des fournisseurs</h2><p class="sous2">Les fournisseurs, leurs zones et leurs produits seront copiés ici. Ceux qui existent déjà ne sont pas doublés.</p>' +
+    '<label>Copier depuis</label>' + autres.map(r => '<button class="btn clair" data-a="copier-four" data-id="' + r.id + '">' + esc(r.nom) + (r.ville ? ' · ' + esc(r.ville) : '') + '</button>').join('') +
+    '<button class="btn clair" data-a="fermer">Annuler</button>');
+};
+ACT['copier-four'] = async el => {
+  const src = el.dataset.id, dst = S.rid;
+  document.querySelectorAll('[data-a="copier-four"]').forEach(b => { b.disabled = true; });
+  el.textContent = 'Copie en cours…';
+  const lire = async (table, rid) => { const { data, error } = await db.from(table).select('*').eq('restaurant_id', rid); if (error) throw error; return data; };
+  const ajouter = async (table, ligne) => { const { data, error } = await db.from(table).insert(ligne).select('*').single(); if (error) throw error; return data; };
+  const cle = s => String(s || '').trim().toLowerCase();
+  try {
+    const [sf, sz, sp, df, dz, dp] = await Promise.all([lire('fournisseurs', src), lire('zones_fournisseur', src), lire('produits_fournisseur', src),
+      lire('fournisseurs', dst), lire('zones_fournisseur', dst), lire('produits_fournisseur', dst)]);
+    let nf = 0, np = 0;
+    for (const f of sf) {
+      let cible = df.find(x => cle(x.nom) === cle(f.nom));
+      if (!cible) { cible = await ajouter('fournisseurs', { restaurant_id: dst, nom: f.nom }); nf++; }
+      const zones = dz.filter(z => z.fournisseur_id === cible.id), corresp = {};
+      for (const z of sz.filter(z => z.fournisseur_id === f.id)) {
+        let zc = zones.find(x => cle(x.nom) === cle(z.nom));
+        if (!zc) { zc = await ajouter('zones_fournisseur', { restaurant_id: dst, fournisseur_id: cible.id, nom: z.nom }); zones.push(zc); }
+        corresp[z.id] = zc.id;
+      }
+      const deja = new Set(dp.filter(p => p.fournisseur_id === cible.id).map(p => cle(p.nom)));
+      const nouveaux = sp.filter(p => p.fournisseur_id === f.id && !deja.has(cle(p.nom)))
+        .map(p => ({ restaurant_id: dst, fournisseur_id: cible.id, nom: p.nom, zone_id: corresp[p.zone_id] || null }));
+      if (nouveaux.length) { const { error } = await db.from('produits_fournisseur').insert(nouveaux); if (error) throw error; np += nouveaux.length; }
+    }
+    fermer(); await rafraichir();
+    alerte('Copie terminée', nf + (nf > 1 ? ' fournisseurs' : ' fournisseur') + ' et ' + np + (np > 1 ? ' produits' : ' produit') + ' ajoutés.');
+  } catch (e) { fermer(); await rafraichir(); throw e; }
+};
 /* fournisseurs : réglages */
 ACT['modal-four'] = () => modal('<h2>Ajouter un fournisseur</h2>' + champ('fo-n', 'Nom du fournisseur') + fin('enregistrer-four', 'Ajouter'));
 ACT['enregistrer-four'] = async () => {
@@ -993,21 +1077,45 @@ ACT['enregistrer-four'] = async () => {
 };
 ACT['retirer-four'] = retirerGen('fournisseurs', 'id', 'Retirer ce fournisseur et ses produits ?');
 async function afficherProduits(id) {
-  const [f, p] = await Promise.all([
-    db.from('fournisseurs').select('*').eq('id', id).single(),
-    db.from('produits_fournisseur').select('*').eq('fournisseur_id', id).order('nom')
-  ]);
-  if (f.error) throw f.error; if (p.error) throw p.error;
+  const { f, zones, prods } = await chargerFour(id);
   S.edit = id;
-  modal('<h2>' + esc(f.data.nom) + '</h2><p class="sous2">Produits de ce fournisseur</p><div class="chips">' +
-    (p.data.map(x => '<span class="chip">' + esc(x.nom) + '<button class="x" data-a="retirer-produit" data-id="' + x.id + '">×</button></span>').join('') || '<span class="sous2">Aucun produit pour le moment.</span>') +
-    '</div>' + champ('pf-n', 'Nouveau produit') + '<button class="btn" style="margin-top:16px" data-a="ajouter-produit">Ajouter ce produit</button>' +
+  const choixZone = (sel, attrs) => '<select ' + attrs + '><option value="">Sans zone</option>' +
+    zones.map(z => '<option value="' + z.id + '"' + (sel === z.id ? ' selected' : '') + '>' + esc(z.nom) + '</option>').join('') + '</select>';
+  const groupe = (zid, nom) => {
+    const ps = prods.filter(x => (x.zone_id || '') === zid);
+    if (!ps.length) return '';
+    return '<h3 class="sect" style="margin-top:16px">' + esc(nom) + '</h3>' + ps.map(x =>
+      '<div class="ligne-edit" style="margin:6px 0"><b style="flex:1;font-size:17px">' + esc(x.nom) + '</b>' +
+      choixZone(x.zone_id || '', 'class="zone-prod" data-id="' + x.id + '" style="width:130px;padding:8px;font-size:15px"') +
+      '<button class="retirer" data-a="retirer-produit" data-id="' + x.id + '">×</button></div>').join('');
+  };
+  modal('<h2>' + esc(f.nom) + '</h2>' +
+    '<h3 class="sect" style="margin-top:6px">Zones</h3><p class="sous2">Chambre froide, cuisine, congélateur… L’employé choisit d’abord la zone, puis coche les produits.</p><div class="chips">' +
+    (zones.map(z => '<span class="chip">' + esc(z.nom) + '<button class="x" data-a="retirer-zone" data-id="' + z.id + '">×</button></span>').join('') || '<span class="sous2">Aucune zone pour le moment.</span>') + '</div>' +
+    '<div class="ligne-edit"><input id="zf-n" autocomplete="off" placeholder="Nouvelle zone"><button class="mini" style="background:var(--j)" data-a="ajouter-zone">Ajouter</button></div>' +
+    '<h3 class="sect">Produits</h3>' +
+    (prods.length ? zones.map(z => groupe(z.id, z.nom)).join('') + groupe('', zones.length ? 'Sans zone' : 'Tous les produits') : '<p class="sous2">Aucun produit pour le moment.</p>') +
+    champ('pf-n', 'Nouveau produit') + (zones.length ? '<label for="pf-z">Dans la zone</label>' + choixZone(S.derniereZone || '', 'id="pf-z"') : '') +
+    '<button class="btn" style="margin-top:16px" data-a="ajouter-produit">Ajouter ce produit</button>' +
     '<button class="btn clair" data-a="fermer-reglages">Terminé</button>');
 }
-ACT['modal-produits'] = el => afficherProduits(el.dataset.id);
+ACT['modal-produits'] = el => { S.derniereZone = ''; return afficherProduits(el.dataset.id); };
+ACT['ajouter-zone'] = async () => {
+  const nom = val('zf-n').trim(); if (!nom) return alerte('Nom manquant', 'Indique le nom de la zone.');
+  const { error } = await db.from('zones_fournisseur').insert({ restaurant_id: S.rid, fournisseur_id: S.edit, nom });
+  if (error) throw error;
+  await afficherProduits(S.edit);
+};
+ACT['retirer-zone'] = async el => {
+  if (!confirm('Retirer cette zone ? Ses produits sont gardés, en « Sans zone ».')) return;
+  const { error } = await db.from('zones_fournisseur').delete().eq('id', el.dataset.id);
+  if (error) throw error;
+  await afficherProduits(S.edit);
+};
 ACT['ajouter-produit'] = async () => {
   const nom = val('pf-n').trim(); if (!nom) return alerte('Nom manquant', 'Indique le nom du produit.');
-  const { error } = await db.from('produits_fournisseur').insert({ restaurant_id: S.rid, fournisseur_id: S.edit, nom });
+  const zone = val('pf-z') || null; S.derniereZone = zone || '';
+  const { error } = await db.from('produits_fournisseur').insert({ restaurant_id: S.rid, fournisseur_id: S.edit, nom, zone_id: zone });
   if (error) throw error;
   await afficherProduits(S.edit);
 };
@@ -1025,7 +1133,7 @@ V.badge = async p => {
   const r = S.rid, auj = jourStr(), J = (p && p.jour) || auj;
   const rep = await Promise.all([
     db.from('planning_employes').select('*').eq('restaurant_id', r),
-    db.from('planning_employes').select('*, restaurants(nom)').eq('profil_id', S.profil.id),
+    db.from('planning_employes').select('*, restaurants(nom, ville)').eq('profil_id', S.profil.id),
     db.from('badgeages').select('*').eq('restaurant_id', r).eq('jour', auj).eq('profil_id', S.profil.id),
     estAdmin() ? db.from('badgeages').select('*').eq('restaurant_id', r).eq('jour', J).order('badge_le') : Promise.resolve({ data: [] }),
     estAdmin() ? db.from('acces_restaurants').select('role, profil_id, profils(nom)').eq('restaurant_id', r) : Promise.resolve({ data: [] })
@@ -1038,15 +1146,18 @@ V.badge = async p => {
   let c = '<div class="carte"><b>Mon arrivée aujourd’hui</b><div class="sous2">' + (prevuMoi ? 'Heure prévue : ' + esc(prevuMoi) : 'Pas prévu aujourd’hui ici') + '</div><div class="rang">' +
     (mien ? etat(prevuMoi, mien) : '<button class="btn" style="margin:0" data-a="aller" data-v="badge-form">Je suis arrivé</button>') + '</div></div>';
   c += '<p class="sous2">Ta photo et l’heure d’arrivée sont enregistrées. Seul le gérant peut les voir.</p>';
-  c += sect('Mon emploi du temps') + (mon.slice().sort((a, b) => a.jour_semaine - b.jour_semaine).map(h =>
-    '<div class="carte ligne-edit"><div><b>' + JOURS[h.jour_semaine - 1] + '</b><div class="sous2">' + esc((h.restaurants && h.restaurants.nom) || '') + '</div></div><b style="font-size:22px">' + esc(h.heure) + '</b></div>').join('') ||
-    '<p class="vide">Aucun jour prévu pour le moment.</p>');
+  const lieu = h => h.restaurants ? [h.restaurants.nom, h.restaurants.ville].filter(Boolean).join(' · ') : '';
+  c += sect('Mon emploi du temps') + (mon.length ? JOURS.map((nomJ, i) => {
+    const ceJour = mon.filter(h => h.jour_semaine === i + 1).sort((a, b) => String(a.heure).localeCompare(String(b.heure)));
+    if (!ceJour.length) return '<div class="carte ligne-edit"><b>' + nomJ + '</b>' + badge('Repos', 'vert') + '</div>';
+    return ceJour.map(h => '<div class="carte ligne-edit"><div><b>' + nomJ + '</b><div class="sous2">' + esc(lieu(h)) + '</div></div><b style="font-size:22px">' + esc(h.heure) + '</b></div>').join('');
+  }).join('') : '<p class="vide">Aucun jour prévu pour le moment.</p>');
   if (estAdmin()) {
     c += sect('Arrivées du personnel') + '<label for="bj">Jour</label><input id="bj" type="date" value="' + J + '"><button class="btn clair" style="margin-top:12px" data-a="badge-jour">Voir ce jour</button>';
     const par = {}; jour.forEach(b => { par[b.profil_id] = par[b.profil_id] || b; });
     const lignes = equipe.map(m => {
       const b = par[m.profil_id], prevu = prevuLe(m.profil_id, J);
-      return '<div class="carte"><b>' + esc(nomDe(m) || 'Sans nom') + '</b><div class="sous2">' + (prevu ? 'Heure prévue : ' + esc(prevu) : 'Pas prévu ce jour') + '</div><div class="rang">' +
+      return '<div class="carte"><b>' + esc(nomDe(m) || 'Sans nom') + '</b><div class="sous2">' + (prevu ? 'Heure prévue : ' + esc(prevu) : 'Repos ce jour') + '</div><div class="rang">' +
         (b ? etat(prevu, b) + (b.photo ? '<button class="mini" data-a="voir-badge" data-v="' + esc(b.photo) + '">Voir la photo</button>' : '') : (prevu ? badge(J === auj ? 'Pas encore arrivé' : 'Absent', 'rouge') : '')) + '</div></div>';
     }).join('');
     c += lignes || '<p class="vide">Aucune personne dans l’équipe.</p>';
@@ -1083,15 +1194,28 @@ ACT['voir-badge'] = async el => {
 ACT['modal-horaire'] = el => {
   S.edit = el.dataset.id;
   const mes = (S.cache.plan || []).filter(h => h.profil_id === S.edit);
-  modal('<h2>Emploi du temps</h2><p class="sous2">Heure d’arrivée pour chaque jour, dans ce restaurant. Laisse vide pour un jour de repos.</p>' +
-    JOURS.map((j, i) => { const h = mes.find(x => x.jour_semaine === i + 1); return '<div class="ligne-edit"><b>' + j + '</b><input id="pj' + (i + 1) + '" type="time" style="width:140px" value="' + esc(h ? h.heure : '') + '"></div>'; }).join('') +
+  modal('<h2>Emploi du temps</h2><p class="sous2">Touche une heure pour la changer. Touche « Repos » pour un jour de repos.</p>' +
+    JOURS.map((j, i) => {
+      const h = mes.find(x => x.jour_semaine === i + 1), n = i + 1, repos = !h;
+      return '<div class="ligne-edit" style="margin:10px 0"><b style="width:96px;flex:none">' + j + '</b>' +
+        '<input id="pj' + n + '" type="time" style="width:120px;flex:none' + (repos ? ';opacity:.35' : '') + '" value="' + esc(h ? h.heure : '') + '" data-j="' + n + '">' +
+        '<button class="chip' + (repos ? ' actif' : '') + '" id="rp' + n + '" data-a="jour-repos" data-j="' + n + '" style="padding:8px 12px;font-size:15px">Repos</button></div>';
+    }).join('') +
     '<button class="btn" style="margin-top:20px" data-a="enregistrer-horaire">Enregistrer</button><button class="btn clair" data-a="fermer">Annuler</button>');
+};
+ACT['jour-repos'] = el => {
+  const n = el.dataset.j, inp = document.getElementById('pj' + n);
+  const repos = !el.classList.contains('actif');
+  el.classList.toggle('actif', repos);
+  if (repos) { inp.dataset.avant = inp.value; inp.value = ''; inp.style.opacity = '.35'; }
+  else { inp.value = inp.dataset.avant || '09:00'; inp.style.opacity = '1'; }
 };
 ACT['enregistrer-horaire'] = async () => {
   let e = await db.from('planning_employes').delete().eq('restaurant_id', S.rid).eq('profil_id', S.edit);
   if (e.error) throw e.error;
   for (let i = 1; i <= 7; i++) {
-    const h = val('pj' + i);
+    const r = document.getElementById('rp' + i);
+    const h = (r && r.classList.contains('actif')) ? '' : val('pj' + i);
     if (h) { e = await db.from('planning_employes').insert({ restaurant_id: S.rid, profil_id: S.edit, jour_semaine: i, heure: h }); if (e.error) throw e.error; }
   }
   fermer(); await rafraichir();
@@ -1154,7 +1278,7 @@ ACT.imprimer = () => window.print();
 ACT.fermer = () => fermer();
 ACT['fermer-voile'] = async () => { fermer(); if (S.etiq) { S.etiq = null; await aller('dlc'); } };
 ACT.aller = el => aller(el.dataset.v);
-ACT.retour = () => aller(RETOUR[S.vue] || 'accueil');
+ACT.retour = () => { const r = RETOUR[S.vue]; return typeof r === 'function' ? r() : aller(r || 'accueil'); };
 ACT.rafraichir = () => rendre(false);
 ACT.changer = () => modal('<h2>Choisir un établissement</h2>' + S.restos.map(r =>
   '<button class="btn ' + (r.id === S.rid ? '' : 'clair') + '" data-a="choisir-resto" data-id="' + r.id + '" ' + (r.bloque && !estSuper() ? 'disabled' : '') + '>' +
@@ -1181,10 +1305,24 @@ document.addEventListener('click', async e => {
   try { await f(el); } catch (err) { erreur(err); }
 });
 document.addEventListener('change', e => {
+  if (e.target.classList && e.target.classList.contains('zone-prod')) {
+    db.from('produits_fournisseur').update({ zone_id: e.target.value || null }).eq('id', e.target.dataset.id)
+      .then(r => { if (r.error) throw r.error; return afficherProduits(S.edit); }).catch(erreur);
+    return;
+  }
+  if (/^pj\d$/.test(e.target.id) && e.target.value) {
+    const r = document.getElementById('rp' + e.target.dataset.j);
+    if (r) r.classList.remove('actif');
+    e.target.style.opacity = '1';
+  }
   if (e.target.id === 'rp') {
     const i = document.getElementById('rp-info');
     if (i) i.textContent = e.target.files[0] ? 'Photo ajoutée ✓' : '';
   }
+});
+document.addEventListener('input', e => {
+  const ck = e.target.dataset && e.target.dataset.ck ? document.getElementById(e.target.dataset.ck) : null;
+  if (ck && e.target.value.trim()) ck.checked = true;
 });
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden && S.profil && ['accueil', 'temperatures', 'nettoyage', 'dlc', 'receptions'].includes(S.vue) && !$modal.innerHTML) rafraichir();
