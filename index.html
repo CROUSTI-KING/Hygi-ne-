@@ -77,6 +77,21 @@ th { background:var(--j); color:var(--n); }
 .rouge-t { color:var(--rouge); font-weight:800; }
 .dossier h3 { margin:22px 0 6px; }
 .tabw { overflow-x:auto; -webkit-overflow-scrolling:touch; }
+.alerte { background:var(--j); }
+.alerte p { margin:8px 0 0; }
+input[type=checkbox] { width:28px; height:28px; flex:none; }
+.coche { display:flex; align-items:center; gap:12px; margin:0; font-size:19px; }
+.etiq { border:3px solid var(--n); border-radius:12px; padding:14px; text-align:center; margin:6px 0; }
+.etiq-nom { font-size:26px; font-weight:800; line-height:1.15; }
+.etiq-dlc { margin:10px 0; font-size:17px; }
+.etiq-dlc b { font-size:30px; }
+.etiq-bas { font-size:14px; color:var(--g); }
+#etiq-zone { display:none; }
+@media print {
+  body.pe #app, body.pe #modal { display:none !important; }
+  body.pe #etiq-zone { display:block; }
+  body.pe .etiq { page-break-after:always; border-color:#000; margin:0; }
+}
 @media print {
   .haut .ligne, .btn, .mini, .noprint, .pied { display:none !important; }
   .haut { background:#fff; color:#000; border-bottom:3px solid #000; padding-top:0; }
@@ -141,7 +156,7 @@ const sect = t => '<h3 class="sect">' + esc(t) + '</h3>';
 const bouton = (txt, act, extra = '', cl = '') => '<button class="btn ' + cl + '" data-a="' + act + '" ' + extra + '>' + esc(txt) + '</button>';
 
 /* ---------------- navigation ---------------- */
-const RETOUR = { clavier:'temperatures', 'reception-form':'receptions', 'dlc-form':'dlc', demande:'reglages' };
+const RETOUR = { clavier:'temperatures', 'reception-form':'receptions', 'dlc-form':'dlc', demande:'reglages', 'commande-four':'commande', 'badge-form':'badge' };
 async function rendre(garder) {
   const y = garder ? window.scrollY : 0;
   if (!garder) $app.innerHTML = '<div class="charge">Chargement…</div>';
@@ -212,9 +227,9 @@ async function chargerRestos() {
   if (estSuper()) {
     const { data, error } = await db.from('restaurants').select('*').order('nom');
     if (error) throw error;
-    S.restos = data.map(r => Object.assign({}, r, { role: 'admin' }));
+    S.restos = data.filter(r => !r.archive).map(r => Object.assign({}, r, { role: 'admin' }));
   } else {
-    const { data, error } = await db.from('acces_restaurants').select('role, restaurants(id,nom,ville,bloque)').eq('profil_id', S.profil.id);
+    const { data, error } = await db.from('acces_restaurants').select('role, restaurants(id,nom,ville,bloque,abonnement_fin,message_admin)').eq('profil_id', S.profil.id);
     if (error) throw error;
     S.restos = data.filter(x => x.restaurants).map(x => Object.assign({}, x.restaurants, { role: x.role })).sort((a, b) => a.nom.localeCompare(b.nom));
   }
@@ -265,9 +280,18 @@ V.accueil = async () => {
     '</b><span class="sous2">' + esc(sous) + '</span>' + (bdg || '') + '</span></button>';
   const droite = estAdmin() ? '<button class="lien" data-a="aller" data-v="reglages">Réglages</button>' : '';
   let corps = '';
+  const r0 = resto();
+  if (estAdmin() && !estSuper() && r0 && (r0.abonnement_fin || r0.message_admin)) {
+    const n = r0.abonnement_fin ? Math.round((new Date(r0.abonnement_fin + 'T00:00:00') - new Date(D.J + 'T00:00:00')) / 86400000) : 999;
+    if (n <= 14 || r0.message_admin) {
+      corps += '<div class="carte alerte"><b>' + (n < 0 ? 'Abonnement terminé' : (n <= 14 ? 'Abonnement bientôt terminé' : 'Message du support')) + '</b>' +
+        (n <= 14 ? '<p>' + (n < 0 ? 'Il s’est terminé le ' : 'Il se termine le ') + dateFr(r0.abonnement_fin) + '. Contacte le super administrateur.</p>' : '') +
+        (r0.message_admin ? '<p>' + esc(r0.message_admin) + '</p>' : '') + '</div>';
+    }
+  }
   if (D.ferme) corps += '<div class="carte"><b>Fermé aujourd’hui</b><p class="sous2">Rien n’est attendu et les rappels sont coupés.</p></div>';
   corps += '<div class="carte"><div class="grand">' + fait + ' sur ' + total + ' faits aujourd’hui</div><div class="progres"><i style="width:' + pct + '%"></i></div></div>';
-  corps += '<div class="carte ligne-edit"><div><div class="sous2">Saisies au nom de</div><b>' + esc(S.profil.nom) + '</b></div>' +
+  corps += '<div class="carte ligne-edit"><div><div class="sous2">Choisis ton établissement</div><b>' + esc(S.profil.nom) + '</b></div>' +
     ((estSuper() || S.restos.length > 1) ? '<button class="mini" data-a="changer">Changer</button>' : '') + '</div>';
   if (estSuper()) corps += '<button class="btn noir" data-a="aller" data-v="super">Espace super administrateur</button>';
   corps += sect('Aujourd’hui');
@@ -279,6 +303,8 @@ V.accueil = async () => {
     dlcPer ? badge(dlcPer + (dlcPer > 1 ? ' périmés' : ' périmé'), 'rouge') : (dlcAuj ? badge(dlcAuj + ' DLC ce soir') : ''), 'dlc');
   corps += carte('✨', 'Nettoyage', 'Du jour : ' + D.taches.filter(x => x.fait).length + ' sur ' + D.taches.length,
     D.taches.length ? (netAFaire ? badge(netAFaire + ' à faire') : badge('Tout est fait', 'vert')) : '', 'nettoyage');
+  corps += carte('🛒', 'Passer la commande', 'Produits à commander aux fournisseurs', '', 'commande');
+  corps += carte('⏱️', estAdmin() ? 'Arrivées du personnel' : 'Badge d’arrivée', 'Heure d’arrivée avec photo', '', 'badge');
   corps += '<button class="btn" data-a="aller" data-v="dossier">Contrôle sanitaire : préparer le dossier</button>';
   corps += '<p class="pied">Connecté : ' + esc(S.profil.nom) + ' · <button data-a="deco">Se déconnecter</button></p>';
   return page(entete(resto().nom, 'Hygiène · ' + dateLongue, { droite }), corps);
@@ -467,8 +493,9 @@ V['dlc-form'] = async () => {
     '<label>Type de produit</label><div class="choix">' + data.map((t, i) =>
       '<button class="chip' + (i === 0 ? ' actif' : '') + '" data-a="dlc-type" data-n="' + esc(t.nom) + '" data-j="' + t.jours + '">' + esc(t.nom) + ' · J+' + t.jours + '</button>').join('') +
     (data.length ? '' : '<span class="sous2">Aucun type défini' + (estAdmin() ? ' : ajoute-en dans Réglages.' : '.') + '</span>') + '</div>' +
-    '<label for="df">Nom du produit</label><input id="df" autocomplete="off">' +
+    '<label for="df">Précision (facultatif)</label><input id="df" autocomplete="off" placeholder="Laisse vide : le type sert de nom">' +
     '<label for="dd">DLC</label><input id="dd" type="date" value="' + ajouteJours(jourStr(), S.dlc.jours) + '">' +
+    '<label for="dn">Nombre d’étiquettes à sortir</label><input id="dn" type="number" inputmode="numeric" min="1" max="20" value="1">' +
     '<button class="btn" style="margin-top:22px" data-a="enregistrer-dlc">Valider</button>');
 };
 ACT['dlc-type'] = el => {
@@ -477,16 +504,33 @@ ACT['dlc-type'] = el => {
   document.getElementById('dd').value = ajouteJours(jourStr(), S.dlc.jours);
 };
 ACT['enregistrer-dlc'] = async el => {
-  const produit = val('df').trim(), dlc = val('dd');
-  if (!produit) return alerte('Nom manquant', 'Indique le nom du produit.');
+  const produit = val('df').trim() || S.dlc.type || '', dlc = val('dd');
+  if (!produit) return alerte('Type manquant', 'Choisis un type d’étiquette.');
   if (!dlc) return alerte('Date manquante', 'Choisis la date limite.');
   el.disabled = true;
   try {
     const { error } = await db.from('dlc_produits').insert({ restaurant_id: S.rid, produit, type_nom: S.dlc.type, date_ouverture: jourStr(), dlc, utilisateur_id: S.profil.id });
     if (error) throw error;
-    await aller('dlc');
+    const n = Math.min(20, Math.max(1, parseInt(val('dn'), 10) || 1));
+    S.etiq = { produit, dlc, jour: jourStr(), heure: hhmm(new Date()), par: S.profil.nom, n };
+    modal('<h2>Étiquette prête</h2>' + etiquetteHtml(S.etiq) +
+      '<button class="btn" style="margin-top:14px" data-a="imprimer-etiq">Imprimer ' + n + (n > 1 ? ' étiquettes' : ' étiquette') + '</button>' +
+      '<button class="btn clair" data-a="fin-etiq">Terminé</button>');
   } finally { el.disabled = false; }
 };
+const etiquetteHtml = e => '<div class="etiq"><div class="etiq-nom">' + esc(e.produit) + '</div>' +
+  '<div class="etiq-dlc">À consommer avant le<br><b>' + dateFr(e.dlc) + '</b></div>' +
+  '<div class="etiq-bas">Préparé le ' + dateFr(e.jour) + ' à ' + esc(e.heure) + '<br>Par ' + esc(e.par) + '</div></div>';
+ACT['imprimer-etiq'] = () => {
+  const e = S.etiq; if (!e) return;
+  let z = document.getElementById('etiq-zone');
+  if (!z) { z = document.createElement('div'); z.id = 'etiq-zone'; document.body.appendChild(z); }
+  z.innerHTML = Array(e.n).fill(etiquetteHtml(e)).join('');
+  document.body.classList.add('pe');
+  window.print();
+};
+window.addEventListener('afterprint', () => document.body.classList.remove('pe'));
+ACT['fin-etiq'] = async () => { S.etiq = null; fermer(); await aller('dlc'); };
 ACT['dlc-fin'] = async el => {
   const { error } = await db.from('dlc_produits').update({ termine: true }).eq('id', el.dataset.id);
   if (error) throw error;
@@ -502,7 +546,7 @@ V.nettoyage = async () => {
   let corps = '';
   Object.keys(zones).forEach(z => {
     corps += sect(z) + zones[z].map(x => {
-      const haut = '<b>' + esc(x.t.nom) + '</b><div class="sous2">' + esc(FREQ[x.t.frequence] || '') + '</div>';
+      const haut = '<b>' + esc(x.t.nom) + '</b><div class="sous2">' + esc(FREQ[x.t.frequence] || '') + '</div>' + (x.t.description ? '<div style="margin-top:6px">' + esc(x.t.description) + '</div>' : '');
       if (x.fait) return '<div class="carte">' + haut + '<div class="rang">' + badge('Fait', 'vert') +
         '<span class="sous2">' + esc(nomDe(x.dern)) + ' à ' + heureDe(x.dern.valide_le) + '</span>' +
         (estAdmin() ? '<button class="mini rouge" data-a="annuler-net" data-id="' + x.dern.id + '">Annuler</button>' : '') + '</div></div>';
@@ -535,18 +579,23 @@ V.reglages = async () => {
     db.from('jours_fermeture').select('*').eq('restaurant_id', r),
     db.from('fermetures_exceptionnelles').select('*').eq('restaurant_id', r).order('date_debut'),
     db.from('taches_nettoyage').select('*').eq('restaurant_id', r).eq('actif', true).order('zone').order('nom'),
-    db.from('types_etiquettes').select('*').eq('restaurant_id', r).order('nom')
+    db.from('types_etiquettes').select('*').eq('restaurant_id', r).order('nom'),
+    db.from('horaires_employes').select('*').eq('restaurant_id', r),
+    db.from('fournisseurs').select('*').eq('restaurant_id', r).order('nom'),
+    db.from('produits_fournisseur').select('*').eq('restaurant_id', r)
   ]);
   for (const x of rep) if (x.error) throw x.error;
-  const [eq, fr, he, fj, fe, ta, ty] = rep.map(x => x.data);
+  const [eq, fr, he, fj, fe, ta, ty, ho, fo, pr] = rep.map(x => x.data);
   S.cache.frigos = fr;
+  const prevus = {}; ho.forEach(h => { prevus[h.profil_id] = h.heure; });
+  S.cache.prevus = prevus;
   const FREQ = { quotidien: 'Chaque jour', hebdomadaire: 'Chaque semaine', mensuel: 'Chaque mois' };
   const ligne = (titre, sous, retirer, edit) => '<div class="carte ligne-edit"><' + (edit ? 'button' : 'div') + ' class="infos" ' + (edit || '') + '><b>' + esc(titre) + '</b>' +
     (sous ? '<div class="sous2">' + esc(sous) + '</div>' : '') + '</' + (edit ? 'button' : 'div') + '>' + (retirer || '') + '</div>';
   const ret = (act, id) => '<button class="retirer" data-a="' + act + '" data-id="' + id + '">Retirer</button>';
   let c = sect('Équipe');
-  c += eq.map(m => ligne(nomDe(m) || 'Sans nom', m.role === 'admin' ? 'Administrateur' : 'Employé',
-    (m.profil_id !== S.profil.id && (m.role === 'employe' || estSuper())) ? ret('retirer-membre', m.profil_id) : '')).join('');
+  c += eq.map(m => ligne(nomDe(m) || 'Sans nom', (m.role === 'admin' ? 'Administrateur' : 'Employé') + ' · ' + (prevus[m.profil_id] ? 'arrive à ' + prevus[m.profil_id] : 'pas d’heure d’arrivée') + ' · toucher pour modifier',
+    (m.profil_id !== S.profil.id && (m.role === 'employe' || estSuper())) ? ret('retirer-membre', m.profil_id) : '', 'data-a="modal-horaire" data-id="' + m.profil_id + '"')).join('');
   c += bouton('Ajouter une personne', 'modal-personne', '', 'clair');
   c += sect('Équipements à relever');
   c += fr.map(f => ligne(f.nom, 'Attendu : ' + attendu(f) + ' · toucher pour modifier', ret('retirer-frigo', f.id), 'data-a="modal-equip" data-id="' + f.id + '"')).join('');
@@ -561,11 +610,14 @@ V.reglages = async () => {
     '<p class="sous2">Aucune fermeture prévue (congés, travaux, jours fériés).</p>';
   c += bouton('Ajouter une fermeture', 'modal-fermeture', '', 'clair');
   c += sect('Plan de nettoyage');
-  c += ta.map(t => ligne(t.nom, (t.zone || '') + ' · ' + (FREQ[t.frequence] || ''), ret('retirer-tache', t.id))).join('');
+  c += ta.map(t => ligne(t.nom, (t.zone || '') + ' · ' + (FREQ[t.frequence] || '') + (t.description ? ' · ' + t.description : ''), ret('retirer-tache', t.id))).join('');
   c += bouton('Ajouter une tâche', 'modal-tache', '', 'clair');
   c += sect('Types d’étiquettes');
   c += ty.map(t => ligne(t.nom, 'Conservation : J+' + t.jours, ret('retirer-type', t.id))).join('');
   c += bouton('Ajouter un type', 'modal-type', '', 'clair');
+  c += sect('Fournisseurs');
+  c += fo.map(f => ligne(f.nom, pr.filter(p => p.fournisseur_id === f.id).length + ' produit(s) · toucher pour modifier', ret('retirer-four', f.id), 'data-a="modal-produits" data-id="' + f.id + '"')).join('');
+  c += bouton('Ajouter un fournisseur', 'modal-four', '', 'clair');
   if (!estSuper()) c += sect('Établissements') + bouton('Demander un nouvel établissement', 'aller', 'data-v="demande"', 'clair');
   return page(entete('Réglages', resto().nom, { retour: true }), c);
 };
@@ -607,11 +659,17 @@ ACT['modal-personne'] = () => modal('<h2>Ajouter une personne</h2>' + champ('mp-
   fin('creer-personne', 'Créer le compte'));
 ACT['creer-personne'] = async el => {
   const nom = val('mp-n').trim(), email = val('mp-e').trim().toLowerCase(), mdp = val('mp-m'), role = val('mp-r');
-  if (!nom) return alerte('Nom manquant', 'Indique un prénom ou un nom.');
   if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return alerte('Adresse invalide', 'Vérifie l’adresse mail.');
-  if (mdp.length < 6) return alerte('Mot de passe trop court', '6 caractères minimum.');
   el.disabled = true; el.textContent = 'Création…';
   try {
+    const ex = await db.rpc('ajouter_membre_par_mail', { p_email: email, p_restaurant: S.rid, p_role: role });
+    if (ex.error) throw ex.error;
+    if (ex.data) {
+      fermer(); await rafraichir();
+      return alerte('Personne ajoutée', ex.data + ' avait déjà un compte : elle a maintenant accès à cet établissement, avec son mot de passe habituel.');
+    }
+    if (!nom) throw new Error('Indique un prénom ou un nom.');
+    if (mdp.length < 6) throw new Error('Mot de passe trop court : 6 caractères minimum.');
     if (!dbInscription) dbInscription = supabase.createClient(SUPABASE_URL, SUPABASE_KEY,
       { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false, storageKey: 'inscription-tmp' } });
     const { data, error } = await dbInscription.auth.signUp({ email, password: mdp });
@@ -661,12 +719,13 @@ ACT['enregistrer-fermeture'] = async () => {
   fermer(); await rafraichir();
 };
 ACT['modal-tache'] = () => modal('<h2>Ajouter une tâche</h2>' + champ('mt-n', 'Tâche') +
-  '<label for="mt-z">Zone</label><select id="mt-z"><option>Cuisine</option><option>Salle</option><option>Toilette</option><option>Stockage</option><option>Autre</option></select>' +
+  '<label for="mt-z">Zone (écris ce que tu veux)</label><input id="mt-z" list="zones" autocomplete="off" placeholder="Cuisine, Salle, Terrasse…"><datalist id="zones"><option value="Cuisine"><option value="Salle"><option value="Toilette"><option value="Stockage"></datalist>' +
+  '<label for="mt-d">Description (facultatif)</label><textarea id="mt-d" placeholder="Ce qu’il faut faire, étape par étape"></textarea>' +
   '<label for="mt-f">Fréquence</label><select id="mt-f"><option value="quotidien">Chaque jour</option><option value="hebdomadaire">Chaque semaine</option><option value="mensuel">Chaque mois</option></select>' +
   fin('enregistrer-tache', 'Ajouter'));
 ACT['enregistrer-tache'] = async () => {
   const nom = val('mt-n').trim(); if (!nom) return alerte('Nom manquant', 'Indique la tâche.');
-  const { error } = await db.from('taches_nettoyage').insert({ restaurant_id: S.rid, nom, zone: val('mt-z'), frequence: val('mt-f') });
+  const { error } = await db.from('taches_nettoyage').insert({ restaurant_id: S.rid, nom, zone: val('mt-z').trim() || 'Autre', description: val('mt-d').trim() || null, frequence: val('mt-f') });
   if (error) throw error;
   fermer(); await rafraichir();
 };
@@ -709,18 +768,26 @@ V.super = async () => {
     db.from('profils').select('id,nom,role,bloque').order('nom')
   ]);
   for (const x of rep) if (x.error) throw x.error;
-  const [rs, ds, ps] = rep.map(x => x.data);
+  const [tous, ds, ps] = rep.map(x => x.data);
+  const rs = tous.filter(r => !r.archive), corbeille = tous.filter(r => r.archive);
+  S.cache.restos = tous;
   let c = '';
   if (ds.length) {
     c += sect('Demandes en attente') + ds.map(d => '<div class="carte"><b>' + esc(d.nom) + '</b><div class="sous2">' + esc(d.ville || '') + ' · demandé par ' + esc(nomDe(d)) +
       '</div><div class="rang"><button class="mini" style="background:var(--j)" data-a="approuver" data-id="' + d.id + '">Approuver</button><button class="mini rouge" data-a="refuser" data-id="' + d.id + '">Refuser</button></div></div>').join('');
   }
-  c += sect('Établissements') + rs.map(r => '<div class="carte"><b>' + esc(r.nom) + '</b><div class="sous2">' + esc(r.ville || '') + '</div><div class="rang">' +
+  c += sect('Établissements') + rs.map(r => '<div class="carte"><b>' + esc(r.nom) + '</b><div class="sous2">' + esc(r.ville || '') + (r.abonnement_fin ? ' · abonnement jusqu’au ' + dateFr(r.abonnement_fin) : '') + '</div><div class="rang">' +
     badge(r.bloque ? 'Bloqué' : 'Actif', r.bloque ? 'rouge' : 'vert') +
     '<button class="mini" data-a="ouvrir-resto" data-id="' + r.id + '">Ouvrir</button>' +
-    '<button class="mini' + (r.bloque ? '' : ' rouge') + '" data-a="bloquer-resto" data-id="' + r.id + '" data-v="' + (r.bloque ? '0' : '1') + '">' + (r.bloque ? 'Débloquer' : 'Bloquer') + '</button></div></div>').join('') ||
+    '<button class="mini" data-a="modal-renommer" data-id="' + r.id + '">Renommer</button>' +
+    '<button class="mini" data-a="modal-abo" data-id="' + r.id + '">Abonnement</button>' +
+    '<button class="mini' + (r.bloque ? '' : ' rouge') + '" data-a="bloquer-resto" data-id="' + r.id + '" data-v="' + (r.bloque ? '0' : '1') + '">' + (r.bloque ? 'Débloquer' : 'Bloquer') + '</button>' +
+    '<button class="mini rouge" data-a="corbeille" data-id="' + r.id + '">Corbeille</button></div></div>').join('') ||
     '<p class="vide">Aucun établissement.</p>';
   c += bouton('Créer un établissement', 'modal-resto', '', 'clair');
+  if (corbeille.length) c += sect('Corbeille') + '<p class="sous2">Plus personne n’y a accès. Les données sont conservées.</p>' + corbeille.map(r =>
+    '<div class="carte"><b>' + esc(r.nom) + '</b><div class="sous2">' + esc(r.ville || '') + '</div><div class="rang">' +
+    '<button class="mini" style="background:var(--j)" data-a="restaurer" data-id="' + r.id + '">Restaurer</button></div></div>').join('');
   c += sect('Utilisateurs') + ps.map(p => '<div class="carte ligne-edit"><div><b>' + esc(p.nom) + '</b><div class="sous2">' +
     ({ super_admin: 'Super administrateur', admin: 'Administrateur', employe: 'Employé' }[p.role] || p.role) + (p.bloque ? ' · bloqué' : '') + '</div></div>' +
     (p.id === S.profil.id ? '' : '<button class="mini' + (p.bloque ? '' : ' rouge') + '" data-a="bloquer-user" data-id="' + p.id + '" data-v="' + (p.bloque ? '0' : '1') + '">' + (p.bloque ? 'Débloquer' : 'Bloquer') + '</button>') + '</div>').join('');
@@ -750,6 +817,28 @@ ACT.refuser = async el => {
   if (error) throw error;
   await rafraichir();
 };
+ACT['modal-renommer'] = el => {
+  const r = (S.cache.restos || []).find(x => x.id === el.dataset.id); if (!r) return;
+  S.edit = r.id;
+  modal('<h2>Renommer l’établissement</h2>' + champ('rn-n', 'Nom', 'value="' + esc(r.nom) + '"') + champ('rn-v', 'Ville', 'value="' + esc(r.ville || '') + '"') + fin('enregistrer-nom', 'Enregistrer'));
+};
+ACT['enregistrer-nom'] = async () => {
+  const nom = val('rn-n').trim(); if (!nom) return alerte('Nom manquant', 'Indique le nom.');
+  const { error } = await db.from('restaurants').update({ nom, ville: val('rn-v').trim() || null }).eq('id', S.edit);
+  if (error) throw error;
+  await chargerRestos(); fermer(); await rafraichir();
+};
+ACT.corbeille = async el => {
+  if (!confirm('Mettre cet établissement à la corbeille ? Plus personne n’y aura accès, mais les données sont conservées et tu pourras le restaurer.')) return;
+  const { error } = await db.from('restaurants').update({ archive: true, bloque: true }).eq('id', el.dataset.id);
+  if (error) throw error;
+  await chargerRestos(); await rafraichir();
+};
+ACT.restaurer = async el => {
+  const { error } = await db.from('restaurants').update({ archive: false, bloque: false }).eq('id', el.dataset.id);
+  if (error) throw error;
+  await chargerRestos(); await rafraichir();
+};
 ACT['ouvrir-resto'] = el => { S.rid = el.dataset.id; memo('rid', S.rid); return aller('accueil'); };
 ACT['modal-resto'] = () => modal('<h2>Créer un établissement</h2>' + champ('mr-n', 'Nom') + champ('mr-v', 'Ville') + fin('creer-resto', 'Créer'));
 ACT['creer-resto'] = async () => {
@@ -758,6 +847,198 @@ ACT['creer-resto'] = async () => {
   if (error) throw error;
   await chargerRestos(); fermer(); await rafraichir();
   alerte('Établissement créé', 'Ouvre-le, puis va dans Réglages pour ajouter son administrateur, ses équipements et son plan de nettoyage.');
+};
+
+
+/* ---------------- commande aux fournisseurs ---------------- */
+V.commande = async () => {
+  const r = S.rid;
+  const rep = await Promise.all([
+    db.from('fournisseurs').select('*').eq('restaurant_id', r).order('nom'),
+    db.from('produits_fournisseur').select('*').eq('restaurant_id', r).order('nom'),
+    db.from('commandes_lignes').select('*, profils(nom)').eq('restaurant_id', r).eq('commande', false).order('cree_le')
+  ]);
+  for (const x of rep) if (x.error) throw x.error;
+  const [fo, pr, li] = rep.map(x => x.data);
+  const P = {}; pr.forEach(p => { P[p.id] = p.nom; });
+  let c = '';
+  if (estAdmin()) {
+    c += sect('À commander');
+    const avec = fo.filter(f => li.some(l => l.fournisseur_id === f.id));
+    c += avec.map(f => '<div class="carte"><b>' + esc(f.nom) + '</b>' + li.filter(l => l.fournisseur_id === f.id).map(l =>
+      '<div class="ligne-edit" style="margin-top:10px"><div>' + esc(P[l.produit_id] || 'Produit retiré') + (l.quantite ? ' · <b>' + esc(l.quantite) + '</b>' : '') +
+      '<div class="sous2">' + esc(nomDe(l)) + '</div></div><button class="retirer" data-a="retirer-ligne" data-id="' + l.id + '">Retirer</button></div>').join('') +
+      '<button class="btn" style="margin:14px 0 0" data-a="cmd-ok" data-id="' + f.id + '">Marquer comme commandé</button></div>').join('') ||
+      '<p class="vide">Rien à commander pour le moment.</p>';
+  }
+  c += sect('Choisis un fournisseur');
+  c += fo.map(f => '<button class="carte" data-a="choisir-four" data-id="' + f.id + '"><b>' + esc(f.nom) + '</b><div class="sous2">' +
+    pr.filter(p => p.fournisseur_id === f.id).length + ' produit(s)' + (li.some(l => l.fournisseur_id === f.id) ? ' · déjà des produits demandés' : '') + '</div></button>').join('') ||
+    '<p class="vide">Aucun fournisseur. ' + (estAdmin() ? 'Ajoute-en dans Réglages.' : 'Demande à ton administrateur.') + '</p>';
+  return page(entete('Passer la commande', 'Produits à commander', { retour: true }), c);
+};
+ACT['choisir-four'] = el => aller('commande-four', { id: el.dataset.id });
+V['commande-four'] = async p => {
+  const [f, pr] = await Promise.all([
+    db.from('fournisseurs').select('*').eq('id', p.id).single(),
+    db.from('produits_fournisseur').select('*').eq('fournisseur_id', p.id).order('nom')
+  ]);
+  if (f.error) throw f.error; if (pr.error) throw pr.error;
+  S.cache.prodsFour = pr.data;
+  const liste = pr.data.map(x => '<div class="carte"><label class="coche" for="ck-' + x.id + '"><input type="checkbox" id="ck-' + x.id + '"> ' + esc(x.nom) + '</label>' +
+    '<input id="q-' + x.id + '" placeholder="Quantité (ex. 2 cartons)" autocomplete="off" style="margin-top:10px"></div>').join('') ||
+    '<p class="vide">Aucun produit pour ce fournisseur. ' + (estAdmin() ? 'Ajoute-en dans Réglages.' : '') + '</p>';
+  return page(entete(f.data.nom, 'Coche ce qu’il faut commander', { retour: true }), liste +
+    (pr.data.length ? '<button class="btn" data-a="ajouter-commande">Ajouter à la commande</button>' : ''));
+};
+ACT['ajouter-commande'] = async el => {
+  const lignes = [];
+  (S.cache.prodsFour || []).forEach(p => {
+    const ck = document.getElementById('ck-' + p.id);
+    if (ck && ck.checked) lignes.push({ restaurant_id: S.rid, fournisseur_id: p.fournisseur_id, produit_id: p.id, quantite: val('q-' + p.id).trim() || null, utilisateur_id: S.profil.id });
+  });
+  if (!lignes.length) return alerte('Rien de coché', 'Coche au moins un produit.');
+  el.disabled = true;
+  try {
+    for (const l of lignes) { const { error } = await db.from('commandes_lignes').insert(l); if (error) throw error; }
+  } finally { el.disabled = false; }
+  await aller('commande');
+  alerte('Ajouté', lignes.length + (lignes.length > 1 ? ' produits ajoutés' : ' produit ajouté') + ' à la commande. L’administrateur la verra.');
+};
+ACT['cmd-ok'] = async el => {
+  const { error } = await db.from('commandes_lignes').update({ commande: true }).eq('fournisseur_id', el.dataset.id).eq('commande', false);
+  if (error) throw error;
+  await rafraichir();
+};
+ACT['retirer-ligne'] = retirerGen('commandes_lignes', 'id');
+
+/* fournisseurs : réglages */
+ACT['modal-four'] = () => modal('<h2>Ajouter un fournisseur</h2>' + champ('fo-n', 'Nom du fournisseur') + fin('enregistrer-four', 'Ajouter'));
+ACT['enregistrer-four'] = async () => {
+  const nom = val('fo-n').trim(); if (!nom) return alerte('Nom manquant', 'Indique le nom du fournisseur.');
+  const { error } = await db.from('fournisseurs').insert({ restaurant_id: S.rid, nom });
+  if (error) throw error;
+  fermer(); await rafraichir();
+};
+ACT['retirer-four'] = retirerGen('fournisseurs', 'id', 'Retirer ce fournisseur et ses produits ?');
+async function afficherProduits(id) {
+  const [f, p] = await Promise.all([
+    db.from('fournisseurs').select('*').eq('id', id).single(),
+    db.from('produits_fournisseur').select('*').eq('fournisseur_id', id).order('nom')
+  ]);
+  if (f.error) throw f.error; if (p.error) throw p.error;
+  S.edit = id;
+  modal('<h2>' + esc(f.data.nom) + '</h2><p class="sous2">Produits de ce fournisseur</p><div class="chips">' +
+    (p.data.map(x => '<span class="chip">' + esc(x.nom) + '<button class="x" data-a="retirer-produit" data-id="' + x.id + '">×</button></span>').join('') || '<span class="sous2">Aucun produit pour le moment.</span>') +
+    '</div>' + champ('pf-n', 'Nouveau produit') + '<button class="btn" style="margin-top:16px" data-a="ajouter-produit">Ajouter ce produit</button>' +
+    '<button class="btn clair" data-a="fermer-reglages">Terminé</button>');
+}
+ACT['modal-produits'] = el => afficherProduits(el.dataset.id);
+ACT['ajouter-produit'] = async () => {
+  const nom = val('pf-n').trim(); if (!nom) return alerte('Nom manquant', 'Indique le nom du produit.');
+  const { error } = await db.from('produits_fournisseur').insert({ restaurant_id: S.rid, fournisseur_id: S.edit, nom });
+  if (error) throw error;
+  await afficherProduits(S.edit);
+};
+ACT['retirer-produit'] = async el => {
+  const { error } = await db.from('produits_fournisseur').delete().eq('id', el.dataset.id);
+  if (error) throw error;
+  await afficherProduits(S.edit);
+};
+ACT['fermer-reglages'] = async () => { fermer(); await rafraichir(); };
+
+/* ---------------- badge d'arrivée ---------------- */
+const minutesDe = hm => { const [h, m] = hm.split(':').map(Number); return h * 60 + m; };
+const retardDe = (prevu, iso) => { if (!prevu) return null; const d = minutesDe(heureDe(iso)) - minutesDe(prevu); return d > 0 ? d : 0; };
+V.badge = async p => {
+  const r = S.rid, auj = jourStr(), J = (p && p.jour) || auj;
+  const rep = await Promise.all([
+    db.from('horaires_employes').select('*').eq('restaurant_id', r),
+    db.from('badgeages').select('*').eq('restaurant_id', r).eq('jour', auj).eq('profil_id', S.profil.id),
+    estAdmin() ? db.from('badgeages').select('*').eq('restaurant_id', r).eq('jour', J).order('badge_le') : Promise.resolve({ data: [] }),
+    estAdmin() ? db.from('acces_restaurants').select('role, profil_id, profils(nom)').eq('restaurant_id', r) : Promise.resolve({ data: [] })
+  ]);
+  for (const x of rep) if (x.error) throw x.error;
+  const [ho, moi, jour, equipe] = rep.map(x => x.data);
+  const prevus = {}; ho.forEach(h => { prevus[h.profil_id] = h.heure; });
+  const mien = moi[0];
+  const etat = (prevu, b) => b ? badge('Arrivé à ' + heureDe(b.badge_le), 'noir') + (prevu ? (retardDe(prevu, b.badge_le) > 0 ? badge('En retard de ' + retardDe(prevu, b.badge_le) + ' min', 'rouge') : badge('À l’heure', 'vert')) : '') : '';
+  let c = '<div class="carte"><b>Mon arrivée</b><div class="sous2">' + (prevus[S.profil.id] ? 'Heure prévue : ' + esc(prevus[S.profil.id]) : 'Aucune heure prévue') + '</div><div class="rang">' +
+    (mien ? etat(prevus[S.profil.id], mien) : '<button class="btn" style="margin:0" data-a="aller" data-v="badge-form">Je suis arrivé</button>') + '</div></div>';
+  c += '<p class="sous2">Ta photo et l’heure d’arrivée sont enregistrées. Seul le gérant peut les voir.</p>';
+  if (estAdmin()) {
+    c += sect('Arrivées du personnel') + '<label for="bj">Jour</label><input id="bj" type="date" value="' + J + '"><button class="btn clair" style="margin-top:12px" data-a="badge-jour">Voir ce jour</button>';
+    const par = {}; jour.forEach(b => { par[b.profil_id] = par[b.profil_id] || b; });
+    const lignes = equipe.filter(m => par[m.profil_id] || prevus[m.profil_id]).map(m => {
+      const b = par[m.profil_id], prevu = prevus[m.profil_id];
+      return '<div class="carte"><b>' + esc(nomDe(m) || 'Sans nom') + '</b><div class="sous2">' + (prevu ? 'Heure prévue : ' + esc(prevu) : 'Pas d’heure prévue') + '</div><div class="rang">' +
+        (b ? etat(prevu, b) + (b.photo ? '<button class="mini" data-a="voir-badge" data-v="' + esc(b.photo) + '">Voir la photo</button>' : '') : badge(J === auj ? 'Pas encore arrivé' : 'Absent', 'rouge')) + '</div></div>';
+    }).join('');
+    c += lignes || '<p class="vide">Aucune arrivée ni heure prévue ce jour-là. Règle les heures dans Réglages, dans l’équipe.</p>';
+  }
+  return page(entete(estAdmin() ? 'Arrivées du personnel' : 'Badge d’arrivée', 'Heure et photo', { retour: true }), c);
+};
+ACT['badge-jour'] = () => aller('badge', { jour: val('bj') || jourStr() });
+V['badge-form'] = async () => page(entete('Je suis arrivé', 'Photo obligatoire', { retour: true }),
+  '<div class="carte"><p class="sous2">Prends une photo de toi dans le restaurant. Elle est enregistrée avec l’heure et n’est visible que par le gérant.</p>' +
+  '<label for="bp">Photo</label><input id="bp" type="file" accept="image/*" capture="user"><div class="sous2" id="bp-info"></div></div>' +
+  '<button class="btn" data-a="valider-badge">Valider mon arrivée</button>');
+ACT['valider-badge'] = async el => {
+  const f = document.getElementById('bp').files[0];
+  if (!f) return alerte('Photo manquante', 'Prends une photo avant de valider.');
+  el.disabled = true; el.textContent = 'Enregistrement…';
+  try {
+    const deja = await db.from('badgeages').select('id').eq('restaurant_id', S.rid).eq('jour', jourStr()).eq('profil_id', S.profil.id);
+    if (deja.error) throw deja.error;
+    if (deja.data.length) { await aller('badge'); return; }
+    const blob = await compresser(f);
+    const chemin = S.rid + '/' + S.profil.id + '-' + Date.now() + '.jpg';
+    const up = await db.storage.from('badges').upload(chemin, blob, { contentType: 'image/jpeg' });
+    if (up.error) throw up.error;
+    const { error } = await db.from('badgeages').insert({ restaurant_id: S.rid, profil_id: S.profil.id, jour: jourStr(), photo: chemin });
+    if (error) throw error;
+    await aller('badge');
+  } catch (e) { el.disabled = false; el.textContent = 'Valider mon arrivée'; throw e; }
+};
+ACT['voir-badge'] = async el => {
+  const { data, error } = await db.storage.from('badges').createSignedUrl(el.dataset.v, 300);
+  if (error) throw error;
+  modal('<h2>Photo d’arrivée</h2><img src="' + esc(data.signedUrl) + '" alt="Photo d’arrivée"><button class="btn" style="margin-top:14px" data-a="fermer">Fermer</button>');
+};
+ACT['modal-horaire'] = el => {
+  S.edit = el.dataset.id;
+  const v = (S.cache.prevus || {})[S.edit] || '';
+  modal('<h2>Heure d’arrivée prévue</h2><p class="sous2">Pas d’heure de départ. Le gérant verra le retard éventuel.</p><label for="he-h">Heure</label><input id="he-h" type="time" value="' + esc(v) + '">' +
+    '<button class="btn" style="margin-top:20px" data-a="enregistrer-horaire">Enregistrer</button>' +
+    (v ? '<button class="btn clair" data-a="effacer-horaire">Aucune heure prévue</button>' : '') + '<button class="btn clair" data-a="fermer">Annuler</button>');
+};
+ACT['enregistrer-horaire'] = async () => {
+  const h = val('he-h'); if (!h) return alerte('Heure manquante', 'Choisis une heure.');
+  let e = await db.from('horaires_employes').delete().eq('restaurant_id', S.rid).eq('profil_id', S.edit);
+  if (e.error) throw e.error;
+  e = await db.from('horaires_employes').insert({ restaurant_id: S.rid, profil_id: S.edit, heure: h });
+  if (e.error) throw e.error;
+  fermer(); await rafraichir();
+};
+ACT['effacer-horaire'] = async () => {
+  const { error } = await db.from('horaires_employes').delete().eq('restaurant_id', S.rid).eq('profil_id', S.edit);
+  if (error) throw error;
+  fermer(); await rafraichir();
+};
+
+/* ---------------- abonnement (super administrateur) ---------------- */
+ACT['modal-abo'] = el => {
+  const r = (S.cache.restos || []).find(x => x.id === el.dataset.id); if (!r) return;
+  S.edit = r.id;
+  modal('<h2>Abonnement : ' + esc(r.nom) + '</h2><label for="ab-d">Fin de l’abonnement</label><input id="ab-d" type="date" value="' + esc(r.abonnement_fin || '') + '">' +
+    '<label for="ab-m">Message pour les administrateurs (facultatif)</label><textarea id="ab-m" placeholder="Ex. Pense à régler ton abonnement.">' + esc(r.message_admin || '') + '</textarea>' +
+    '<p class="sous2">Seuls les administrateurs du restaurant voient ce message, jamais les employés. Il apparaît 14 jours avant la date.</p>' +
+    fin('enregistrer-abo', 'Enregistrer'));
+};
+ACT['enregistrer-abo'] = async () => {
+  const { error } = await db.from('restaurants').update({ abonnement_fin: val('ab-d') || null, message_admin: val('ab-m').trim() || null }).eq('id', S.edit);
+  if (error) throw error;
+  await chargerRestos(); fermer(); await rafraichir();
 };
 
 /* ---------------- dossier de controle sanitaire ---------------- */
@@ -788,8 +1069,9 @@ V.dossier = async () => {
       return [dateFr(x.jour), esc(x.creneau || ''), esc(f ? f.nom : 'Équipement retiré'), '<span class="' + (ok ? '' : 'rouge-t') + '">' + esc(deg(x.temperature)) + (ok ? '' : ' ⚠') + '</span>', f ? esc(attendu(f)) : '', esc(nomDe(x))]; }));
   c += '<h3>Nettoyages validés</h3>' + tab(['Date', 'Tâche', 'Zone', 'Validé par', 'Heure'],
     ne.map(x => [dateFr(x.jour), esc(T[x.tache_id] ? T[x.tache_id].nom : 'Tâche retirée'), esc(T[x.tache_id] ? T[x.tache_id].zone : ''), esc(nomDe(x)), heureDe(x.valide_le)]));
-  c += '<h3>Réceptions de marchandise</h3>' + tab(['Date', 'Fournisseur', 'Température', 'Conformité', 'Remarque', 'Reçu par'],
-    rc.map(x => [dateHeure(x.recu_le), esc(x.fournisseur), x.temperature != null ? esc(deg(x.temperature)) : '', x.conforme ? 'Conforme' : '<span class="rouge-t">Non conforme</span>', esc(x.remarque || ''), esc(nomDe(x))]));
+  c += '<h3>Réceptions de marchandise</h3>' + tab(['Date', 'Fournisseur', 'Température', 'Conformité', 'Remarque', 'Reçu par', 'Bon'],
+    rc.map(x => [dateHeure(x.recu_le), esc(x.fournisseur), x.temperature != null ? esc(deg(x.temperature)) : '', x.conforme ? 'Conforme' : '<span class="rouge-t">Non conforme</span>', esc(x.remarque || ''), esc(nomDe(x)),
+      x.photo_bon ? '<button class="mini noprint" data-a="voir-photo" data-v="' + esc(x.photo_bon) + '">Voir le bon</button>' : '']));
   c += '<h3>Étiquettes DLC</h3>' + tab(['Ouvert le', 'Produit', 'Type', 'DLC', 'Statut', 'Par'],
     dl.map(x => [dateFr(x.date_ouverture), esc(x.produit), esc(x.type_nom || ''), dateFr(x.dlc), x.termine ? 'Terminé / jeté' : (x.dlc < J ? '<span class="rouge-t">Périmé</span>' : 'En cours'), esc(nomDe(x))]));
   c += '</div>';
@@ -799,7 +1081,7 @@ ACT.imprimer = () => window.print();
 
 /* ---------------- actions generales ---------------- */
 ACT.fermer = () => fermer();
-ACT['fermer-voile'] = () => fermer();
+ACT['fermer-voile'] = async () => { fermer(); if (S.etiq) { S.etiq = null; await aller('dlc'); } };
 ACT.aller = el => aller(el.dataset.v);
 ACT.retour = () => aller(RETOUR[S.vue] || 'accueil');
 ACT.rafraichir = () => rendre(false);
