@@ -174,7 +174,7 @@ const modeVue = () => S.mode || 'super';
 const estSuper = () => vraiSuper() && modeVue() === 'super';
 const estAdmin = () => estSuper() || (vraiSuper() ? modeVue() === 'admin' : (!!resto() && resto().role === 'admin'));
 const JOURS = ['Lundi', 'Mardi', 'Mercredi', 'Jeudi', 'Vendredi', 'Samedi', 'Dimanche'];
-const freqTxt = t => t.frequence === 'hebdomadaire' && t.jour_semaine ? 'Chaque ' + JOURS[t.jour_semaine - 1].toLowerCase() : ({ quotidien: 'Chaque jour', hebdomadaire: 'Chaque semaine', mensuel: 'Chaque mois' }[t.frequence] || '');
+const freqTxt = t => t.jour_semaine && t.frequence !== 'quotidien' ? (t.frequence === 'mensuel' ? 'Le premier ' + JOURS[t.jour_semaine - 1].toLowerCase() + ' du mois' : 'Chaque ' + JOURS[t.jour_semaine - 1].toLowerCase()) : ({ quotidien: 'Chaque jour', hebdomadaire: 'Chaque semaine', mensuel: 'Chaque mois' }[t.frequence] || '');
 const numJour = j => (new Date(j + 'T12:00:00').getDay() + 6) % 7 + 1;
 const val = id => { const e = document.getElementById(id); return e ? e.value : ''; };
 const memo = (k, v) => { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch (e) { return null; } };
@@ -280,8 +280,8 @@ async function chargerJour() {
     const dern = ne.find(n => n.tache_id === t.id);
     const fait = !!dern && dern.jour === J;
     const fen = t.frequence === 'hebdomadaire' ? 7 : (t.frequence === 'mensuel' ? 30 : 0);
-    const jourFixe = t.frequence === 'hebdomadaire' && t.jour_semaine; // ex. chaque dimanche
-    const due = fait || (jourFixe ? numJour(J) === t.jour_semaine : t.frequence === 'quotidien' || !dern || dern.jour <= ajouteJours(J, -fen));
+    const jourFixe = t.frequence !== 'quotidien' && t.jour_semaine; // ex. chaque dimanche, ou le premier dimanche du mois
+    const due = fait || (jourFixe ? numJour(J) === t.jour_semaine && (t.frequence !== 'mensuel' || Number(J.slice(8)) <= 7) : t.frequence === 'quotidien' || !dern || dern.jour <= ajouteJours(J, -fen));
     if (due) taches.push({ t, fait, dern: fait ? dern : null, maintenant: fait || !t.heure || passe(t.heure) });
   }
   taches.sort((a, b) => triTaches(a.t, b.t));
@@ -977,7 +977,7 @@ ACT['modal-tache'] = el => {
     '<label for="mt-z">Zone (écris ce que tu veux)</label><input id="mt-z" list="zones" autocomplete="off" placeholder="Cuisine, Salle, Terrasse…" value="' + esc(t ? t.zone || '' : '') + '"><datalist id="zones"><option value="Cuisine"><option value="Salle"><option value="Toilette"><option value="Stockage"></datalist>' +
     '<label for="mt-d">Description (facultatif)</label><textarea id="mt-d" placeholder="Ce qu’il faut faire, étape par étape">' + esc(t ? t.description || '' : '') + '</textarea>' +
     '<label for="mt-f">Fréquence</label><select id="mt-f">' + opt('quotidien', 'Chaque jour') + opt('hebdomadaire', 'Chaque semaine') + opt('mensuel', 'Chaque mois') + '</select>' +
-    '<div id="mt-jz"' + (t && t.frequence === 'hebdomadaire' ? '' : ' style="display:none"') + '><label for="mt-j">Quel jour ?</label><select id="mt-j"><option value="">N’importe quel jour</option>' +
+    '<div id="mt-jz"' + (t && t.frequence !== 'quotidien' ? '' : ' style="display:none"') + '><label for="mt-j">Quel jour ? (chaque mois : le premier du mois)</label><select id="mt-j"><option value="">N’importe quel jour</option>' +
     JOURS.map((j, i) => '<option value="' + (i + 1) + '"' + (t && t.jour_semaine === i + 1 ? ' selected' : '') + '>' + j + '</option>').join('') + '</select></div>' +
     fin('enregistrer-tache', t ? 'Enregistrer' : 'Ajouter'));
 };
@@ -996,7 +996,7 @@ ACT['ordre-tache'] = async el => {
 };
 ACT['enregistrer-tache'] = async () => {
   const nom = val('mt-n').trim(); if (!nom) return alerte('Nom manquant', 'Indique la tâche.');
-  const corps = { nom, heure: val('mt-h') || null, zone: val('mt-z').trim() || 'Autre', description: val('mt-d').trim() || null, frequence: val('mt-f'), jour_semaine: val('mt-f') === 'hebdomadaire' && val('mt-j') ? Number(val('mt-j')) : null };
+  const corps = { nom, heure: val('mt-h') || null, zone: val('mt-z').trim() || 'Autre', description: val('mt-d').trim() || null, frequence: val('mt-f'), jour_semaine: val('mt-f') !== 'quotidien' && val('mt-j') ? Number(val('mt-j')) : null };
   const res = S.edit ? await db.from('taches_nettoyage').update(corps).eq('id', S.edit).select('id')
                      : await db.from('taches_nettoyage').insert(Object.assign({ restaurant_id: S.rid, ordre: (S.cache.taches || []).length }, corps));
   if (res.error) throw res.error;
@@ -1925,7 +1925,7 @@ document.addEventListener('click', async e => {
   try { await f(el); } catch (err) { erreur(err); }
 });
 document.addEventListener('change', e => {
-  if (e.target.id === 'mt-f') document.getElementById('mt-jz').style.display = e.target.value === 'hebdomadaire' ? '' : 'none';
+  if (e.target.id === 'mt-f') document.getElementById('mt-jz').style.display = e.target.value !== 'quotidien' ? '' : 'none';
   if (e.target.classList && e.target.classList.contains('zone-prod')) {
     db.from('produits_fournisseur').update({ zone_id: e.target.value || null }).eq('id', e.target.dataset.id)
       .then(r => { if (r.error) throw r.error; return afficherProduits(S.edit); }).catch(erreur);
