@@ -226,10 +226,12 @@ const FONCTIONS = [['temperatures', '🌡️', 'Températures'], ['huile', '🍟
   ['notifs', '🔔', 'Rappels sur le téléphone']];
 // affiché par défaut (on note ce qui est retiré), sauf les fonctions marquées « true » : à activer par l'administrateur
 async function chargerOptions() {
-  const { data, error } = await db.from('options_restaurant').select('masquees, actives').eq('restaurant_id', S.rid).maybeSingle();
+  const { data, error } = await db.from('options_restaurant').select('masquees, actives, rappel_huile, huile_jours').eq('restaurant_id', S.rid).maybeSingle();
   if (error && !['PGRST205', '42P01'].includes(error.code)) throw error; // table pas encore créée : tout reste affiché
   S.masquees = (data && data.masquees) || [];
   S.actives = (data && data.actives) || [];
+  S.rappelHuile = (data && data.rappel_huile) || '';
+  S.huileJours = (data && data.huile_jours) || 0;
 }
 const enPlus = k => FONCTIONS.some(f => f[0] === k && f[3]);
 const actif = k => enPlus(k) ? (S.actives || []).includes(k) : !(S.masquees || []).includes(k);
@@ -409,7 +411,7 @@ async function demarrer(msg) {
   }
   suivrePush();
   if (rs && cadeau) return aller('cadeaux', { code: cadeau });
-  if (rs && ['temperatures', 'badge'].includes(q.get('v'))) return aller(q.get('v'));
+  if (rs && ['temperatures', 'badge', 'huile'].includes(q.get('v'))) return aller(q.get('v'));
   await aller('accueil');
   if (cadeau) alerte('Autre établissement', 'Ce cadeau vient d’un établissement auquel tu n’as pas accès.');
 }
@@ -586,7 +588,8 @@ const resultatHuile = taux => taux > 25 ? 'changer' : taux >= 20 ? 'surveiller' 
 V.huile = async () => {
   const [a, b] = await Promise.all([
     db.from('friteuses').select('*').eq('restaurant_id', S.rid).order('cree_le'),
-    db.from('controles_huile').select('*, profils(nom)').eq('restaurant_id', S.rid).order('fait_le', { ascending: false }).limit(200)
+    db.from('controles_huile').select('*, profils(nom)').eq('restaurant_id', S.rid).order('fait_le', { ascending: false }).limit(500),
+    chargerOptions()
   ]);
   for (const x of [a, b]) if (x.error) throw x.error;
   const fr = a.data.filter(f => f.actif), N = Object.fromEntries(a.data.map(f => [f.id, f.nom])), J = jourService();
@@ -594,8 +597,9 @@ V.huile = async () => {
   const detail = x => (x.taux != null ? num(x.taux) + ' % · ' : '') + dateHeure(x.fait_le) + (nomDe(x) ? ' · ' + esc(nomDe(x)) : '') + (x.changee && x.resultat !== 'neuve' ? ' · huile changée' : '');
   let c = fr.map(f => {
     const d = b.data.find(x => x.friteuse_id === f.id), ch = b.data.find(x => x.friteuse_id === f.id && x.changee);
-    return '<div class="carte"><b>' + esc(f.nom) + '</b><div class="sous2">' + (d ? 'Dernier contrôle : ' + detail(d) : 'Jamais contrôlée') + (ch ? '<br>Huile changée le ' + dateHeure(ch.fait_le) : '') + '</div>' +
-      '<div class="rang">' + (d ? (d.changee ? badge('Huile neuve', 'vert') : badge(HUILE[d.resultat][0], HUILE[d.resultat][1])) : '') + (d && d.jour === J ? badge('Fait aujourd’hui', 'noir') : '') + '</div>' +
+    const prochain = S.huileJours ? new Date(new Date(ch ? ch.fait_le : f.cree_le).getTime() + S.huileJours * 86400000) : null, retard = prochain && prochain <= new Date();
+    return '<div class="carte"><b>' + esc(f.nom) + '</b><div class="sous2">' + (d ? 'Dernier contrôle : ' + detail(d) : 'Jamais contrôlée') + (ch ? '<br>Huile changée le ' + dateHeure(ch.fait_le) : '') + (prochain ? '<br>' + (retard ? 'À changer depuis le ' : 'À changer le ') + dateHeure(prochain) : '') + '</div>' +
+      '<div class="rang">' + (d ? (d.changee ? badge('Huile neuve', 'vert') : badge(HUILE[d.resultat][0], HUILE[d.resultat][1])) : '') + (d && d.jour === J ? badge('Fait aujourd’hui', 'noir') : '') + (retard ? badge('Huile à changer', 'rouge') : '') + '</div>' +
       '<div class="rang"><button class="mini" style="background:var(--j)" data-a="modal-huile" data-id="' + f.id + '">Tester l’huile</button><button class="mini" data-a="huile-changee" data-id="' + f.id + '">Huile changée</button></div></div>';
   }).join('') || '<div class="carte"><b>Aucune friteuse</b><p class="sous2">' + (estAdmin() ? 'Ajoute tes friteuses dans Réglages, « Friteuses ».' : 'Demande à ton administrateur d’ajouter les friteuses.') + '</p></div>';
   if (b.data.length) c += sect('Derniers contrôles') + b.data.slice(0, 30).map(x => '<div class="carte"><b>' + esc(N[x.friteuse_id] || 'Friteuse') + '</b><div class="sous2">' + detail(x) + '</div><div class="rang">' + badge(HUILE[x.resultat][0], HUILE[x.resultat][1]) +
@@ -631,6 +635,17 @@ ACT['huile-changee'] = async el => {
   S.edit = el.dataset.id;
   if (!await confirmer('Tu as bien changé l’huile de « ' + nomFriteuse(el.dataset.id) + ' » ?')) return;
   await noterHuile({ resultat: 'neuve', changee: true });
+};
+ACT['modal-rappel-huile'] = () => modal('<h2>Rappels pour l’huile</h2>' + champ('rh-h', 'Heure du test de tous les jours', 'type="time" value="' + esc(S.rappelHuile || '') + '"') +
+  '<p class="sous2">Chaque jour à cette heure, l’équipe reçoit une notification si une friteuse n’a pas été testée. Laisse vide pour ne pas avoir de rappel.</p>' +
+  champ('rh-j', 'Changer l’huile tous les combien de jours ?', 'type="number" inputmode="numeric" min="1" max="60" placeholder="Exemple : 4" value="' + (S.huileJours || '') + '"') +
+  '<p class="sous2">Le rappel part à l’heure exacte : 4 jours, c’est 96 heures après le dernier « Huile changée » de chaque friteuse. Laisse vide si tu changes seulement selon le test.</p>' + fin('enregistrer-rappel-huile', 'Enregistrer'));
+ACT['enregistrer-rappel-huile'] = async () => {
+  const h = val('rh-h').slice(0, 5), j = val('rh-j').trim(), n = Number(j);
+  if (j && !(Number.isInteger(n) && n >= 1 && n <= 60)) return alerte('Nombre invalide', 'Mets un nombre de jours entre 1 et 60.');
+  const { error } = await db.from('options_restaurant').update({ rappel_huile: h || null, huile_jours: j ? n : null }).eq('restaurant_id', S.rid);
+  if (error) throw error;
+  fermer(); await rafraichir();
 };
 ACT['modal-friteuse'] = el => {
   const f = el.dataset.id ? (S.cache.friteuses || []).find(x => x.id === el.dataset.id) : null;
@@ -901,6 +916,7 @@ V.reglages = async () => {
     S.cache.friteuses = q.data;
     c += '<p class="sous2">Chaque friteuse est contrôlée séparément.</p>' + q.data.map(f => ligne(f.nom, 'Toucher pour modifier', ret('retirer-friteuse', f.id), 'data-a="modal-friteuse" data-id="' + f.id + '"')).join('');
     c += bouton('Ajouter une friteuse', 'modal-friteuse', '', 'clair');
+    c += sect('Rappels') + '<button class="carte" data-a="modal-rappel-huile"><b>' + (S.rappelHuile ? 'Test tous les jours à ' + esc(S.rappelHuile) : 'Aucun rappel') + '</b><div class="sous2">' + (S.huileJours ? 'Huile à changer tous les ' + S.huileJours + ' jours · ' : '') + 'toucher pour modifier</div></button>';
     rub('friteuses', '🍟', 'Friteuses', nb(q.data.length, 'friteuse', 'friteuses'));
   }
   c += '<p class="sous2">Ces jours-là, rien n’est attendu et les rappels sont coupés. Fermé chaque semaine le :</p>';
