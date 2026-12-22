@@ -82,13 +82,7 @@ function tourner(id) {
 const carte = h => { cadre.innerHTML = h; };
 const social = () => !!(info && (info.tiktok || info.instagram));
 const reseaux = () => social() && !!info.lien_avis; // deuxième jeu : seulement si l'avis et un réseau sont activés
-const debut = () => info.lien_avis ? etapeAvis() : (social() ? etapeReseaux(1) : etapeTel(1));
-function etapeAvis() {
-  carte('<h2>Votre avis nous intéresse</h2><p>Vous pouvez laisser un avis sur Google, bon ou mauvais. C’est facultatif : vous jouez dans tous les cas, avec les mêmes chances.</p>' +
-    '<a class="btn" id="avis" target="_blank" rel="noopener" href="' + esc(info.lien_avis) + '">Laisser un avis</a><button class="btn clair" id="passer">Passer et jouer</button>');
-  document.getElementById('avis').onclick = () => setTimeout(() => etapeTel(1), 400);
-  document.getElementById('passer').onclick = () => etapeTel(1);
-}
+const debut = () => !info.lien_avis && social() ? etapeReseaux(1) : etapeTel(1); // l'avis est proposé après la partie
 function etapeReseaux(jeu) {
   carte((jeu === 2 ? '<h2>Rejouez une fois</h2><p>Abonnez-vous à notre page, puis revenez ici pour tourner la roue une deuxième fois.</p>' : '<h2>Suivez-nous pour jouer</h2><p>Abonnez-vous à notre page, puis revenez ici pour tourner la roue.</p>') +
     [['tiktok', 'TikTok'], ['instagram', 'Instagram']].filter(x => info[x[0]]).map(x => '<a class="btn" data-res target="_blank" rel="noopener" href="' + esc(info[x[0]]) + '">S’abonner sur ' + x[1] + '</a>').join(''));
@@ -171,7 +165,8 @@ function resultat() {
   const v = lire() || dernier, parties = [v[2], v[1]].filter(Boolean);
   carte(parties.map(x => x.gagnant ? '<section><h2>Bravo, vous avez gagné : ' + esc(x.lot) + '</h2><canvas class="qr" data-code="' + esc(x.code) + '" role="img" aria-label="QR code du cadeau"></canvas><div class="code">' + esc(x.code) + '</div><p>Montrez ce QR code au comptoir pour recevoir votre cadeau. Faites une capture d’écran pour ne pas le perdre.</p></section>'
     : '<section><h2>Pas de chance cette fois</h2><p>Merci d’avoir joué, et à bientôt !</p></section>').join('') +
-    (!v[2] && reseaux() ? '<button class="btn" id="encore">Rejouer une fois</button>' : ''));
+    (info && info.lien_avis ? '<section><h2>Votre avis nous intéresse</h2><p>' + (parties.some(x => x.gagnant) ? 'Votre cadeau est déjà à vous. ' : '') + 'Bon ou mauvais, dites-nous ce que vous en pensez.</p><a class="btn" id="avis" target="_blank" rel="noopener" href="' + esc(info.lien_avis) + '">Laissez-nous un avis</a></section>' : '') +
+    (!v[2] && reseaux() ? '<button class="btn clair" id="encore">Rejouer une fois</button>' : ''));
   cadre.querySelectorAll('.qr').forEach(qrCadeau);
   const b = document.getElementById('encore'); if (b) b.onclick = () => etapeReseaux(2);
 }

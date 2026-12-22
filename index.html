@@ -1812,8 +1812,8 @@ V.roue = async () => {
   c += bouton('Ajouter une case', 'modal-lot', '', 'clair');
   rub('lots', '🎡', 'Cases de la roue', nb(lots.length, 'case', 'cases'));
   const on = k => !!roue['lien_' + k] && roue[k + '_actif'] !== false, soc = on('tiktok') || on('instagram');
-  c += '<div class="carte"><b>' + (on('avis') ? (soc ? 'Deux parties par numéro' : 'Une partie, avec l’avis Google') : (soc ? 'Une partie, avec l’abonnement' : 'Une partie, sans rien demander')) + '</b><p class="sous2">' +
-    (on('avis') && soc ? 'La première avec l’avis Google (le client peut passer), la deuxième avec l’abonnement.' : 'Active ce que tu veux : avis Google, TikTok, Instagram, ou plusieurs.') + '</p></div>';
+  c += '<div class="carte"><b>' + (on('avis') ? (soc ? 'Deux parties par numéro' : 'Une partie, puis l’avis Google') : (soc ? 'Une partie, avec l’abonnement' : 'Une partie, sans rien demander')) + '</b><p class="sous2">' +
+    (on('avis') && soc ? 'La première tout de suite, la deuxième avec l’abonnement. L’avis Google est proposé après la partie.' : 'Active ce que tu veux : avis Google, TikTok, Instagram, ou plusieurs.') + '</p></div>';
   c += Object.keys(PROPOSE).map(k => '<div class="carte"><b>' + PROPOSE[k][0] + '</b><div class="sous2">' + (roue['lien_' + k] ? 'Lien enregistré' : 'Aucun lien') + '</div><div class="rang">' + badge(on(k) ? 'Activé' : 'Désactivé', on(k) ? 'vert' : 'noir') +
     '<button class="mini" data-a="propose" data-k="' + k + '">' + (on(k) ? 'Désactiver' : 'Activer') + '</button>' + (roue['lien_' + k] ? '<button class="mini" data-a="modal-lien" data-k="' + k + '">Modifier le lien</button>' : '') + '</div></div>').join('');
   rub('propose', '👍', 'Avis et réseaux', Object.keys(PROPOSE).filter(on).map(k => PROPOSE[k][0]).join(', ') || 'Rien d’activé');
