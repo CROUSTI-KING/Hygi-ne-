@@ -220,7 +220,7 @@ const aller = (v, p) => { fermer(); S.vue = v; S.p = p || {}; return rendre(fals
 const rafraichir = () => rendre(true);
 
 /* ---------------- fonctions choisies par chaque etablissement ---------------- */
-const FONCTIONS = [['temperatures', '🌡️', 'Températures'], ['receptions', '📦', 'Réceptions'], ['dlc', '🏷️', 'Étiquettes DLC'],
+const FONCTIONS = [['temperatures', '🌡️', 'Températures'], ['huile', '🍟', 'Huile de friture', true], ['receptions', '📦', 'Réceptions'], ['dlc', '🏷️', 'Étiquettes DLC'],
   ['nettoyage', '✨', 'Nettoyage'], ['commande', '🛒', 'Passer la commande'], ['badge', '⏱️', 'Arrivées du personnel'],
   ['fidelite', '⭐', 'Carte de fidélité', true], ['roue', '🎁', 'Roue des cadeaux', true],
   ['notifs', '🔔', 'Rappels sur le téléphone']];
@@ -458,6 +458,7 @@ V.accueil = async () => {
   if (actif('temperatures')) corps += carte('🌡️', 'Températures',
     D.fr.length ? 'Relevé de ' + (D.creneau || 'la journée') + ' : ' + (D.fr.length - D.aFaire.length) + ' sur ' + D.fr.length : 'Aucun équipement configuré',
     D.fr.length ? (!D.tempDu ? badge('À faire à ' + D.creneau, 'noir') : (D.aFaire.length ? badge(D.aFaire.length + ' à faire') : badge('Tout est fait', 'vert'))) : '', 'temperatures');
+  if (actif('huile')) corps += carte('🍟', 'Huile de friture', 'Contrôle des friteuses', '', 'huile');
   if (actif('receptions')) corps += carte('📦', 'Réceptions', D.nbRec + ' aujourd’hui', '', 'receptions');
   if (actif('dlc')) corps += carte('🏷️', 'Étiquettes DLC', D.dl.length + (D.dl.length > 1 ? ' produits en cours' : ' produit en cours'),
     dlcPer ? badge(dlcPer + (dlcPer > 1 ? ' périmés' : ' périmé'), 'rouge') : (dlcAuj ? badge(dlcAuj + ' DLC ce soir') : ''), 'dlc');
@@ -578,6 +579,72 @@ function compresser(file) {
     img.src = u;
   });
 }
+/* ---------------- contrôle de l'huile de friture ---------------- */
+// limite légale : 25 % de composés polaires (décret n° 2008-184, article 8)
+const HUILE = { bonne: ['Bonne', 'vert'], surveiller: ['À surveiller', ''], changer: ['À changer', 'rouge'], neuve: ['Huile neuve', 'vert'] };
+const resultatHuile = taux => taux > 25 ? 'changer' : taux >= 20 ? 'surveiller' : 'bonne';
+V.huile = async () => {
+  const [a, b] = await Promise.all([
+    db.from('friteuses').select('*').eq('restaurant_id', S.rid).order('cree_le'),
+    db.from('controles_huile').select('*, profils(nom)').eq('restaurant_id', S.rid).order('fait_le', { ascending: false }).limit(200)
+  ]);
+  for (const x of [a, b]) if (x.error) throw x.error;
+  const fr = a.data.filter(f => f.actif), N = Object.fromEntries(a.data.map(f => [f.id, f.nom])), J = jourService();
+  S.cache.friteuses = fr;
+  const detail = x => (x.taux != null ? num(x.taux) + ' % · ' : '') + dateHeure(x.fait_le) + (nomDe(x) ? ' · ' + esc(nomDe(x)) : '') + (x.changee && x.resultat !== 'neuve' ? ' · huile changée' : '');
+  let c = fr.map(f => {
+    const d = b.data.find(x => x.friteuse_id === f.id), ch = b.data.find(x => x.friteuse_id === f.id && x.changee);
+    return '<div class="carte"><b>' + esc(f.nom) + '</b><div class="sous2">' + (d ? 'Dernier contrôle : ' + detail(d) : 'Jamais contrôlée') + (ch ? '<br>Huile changée le ' + dateHeure(ch.fait_le) : '') + '</div>' +
+      '<div class="rang">' + (d ? (d.changee ? badge('Huile neuve', 'vert') : badge(HUILE[d.resultat][0], HUILE[d.resultat][1])) : '') + (d && d.jour === J ? badge('Fait aujourd’hui', 'noir') : '') + '</div>' +
+      '<div class="rang"><button class="mini" style="background:var(--j)" data-a="modal-huile" data-id="' + f.id + '">Tester l’huile</button><button class="mini" data-a="huile-changee" data-id="' + f.id + '">Huile changée</button></div></div>';
+  }).join('') || '<div class="carte"><b>Aucune friteuse</b><p class="sous2">' + (estAdmin() ? 'Ajoute tes friteuses dans Réglages, « Friteuses ».' : 'Demande à ton administrateur d’ajouter les friteuses.') + '</p></div>';
+  if (b.data.length) c += sect('Derniers contrôles') + b.data.slice(0, 30).map(x => '<div class="carte"><b>' + esc(N[x.friteuse_id] || 'Friteuse') + '</b><div class="sous2">' + detail(x) + '</div><div class="rang">' + badge(HUILE[x.resultat][0], HUILE[x.resultat][1]) +
+    (estAdmin() ? '<button class="mini rouge" data-a="suppr-huile" data-id="' + x.id + '">Supprimer</button>' : '') + '</div>' + (x.remarque ? '<div class="sous2" style="margin-top:8px">' + esc(x.remarque) + '</div>' : '') + '</div>').join('');
+  return page(entete('Huile de friture', 'Contrôle des friteuses', { retour: true }), c);
+};
+const nomFriteuse = id => ((S.cache.friteuses || []).find(f => f.id === id) || {}).nom || 'Friteuse';
+ACT['modal-huile'] = el => {
+  S.edit = el.dataset.id;
+  modal('<h2>' + esc(nomFriteuse(S.edit)) + '</h2>' +
+    '<label for="hu-t">Avec un testeur électronique : le taux (%)</label><input id="hu-t" type="text" inputmode="decimal" autocomplete="off" placeholder="Exemple : 18">' +
+    '<label for="hu-r">Avec une bandelette : le résultat</label><select id="hu-r"><option value="">Choisir</option><option value="bonne">Bonne</option><option value="surveiller">À surveiller</option><option value="changer">À changer</option></select>' +
+    '<label class="ligne-edit" style="justify-content:flex-start"><input id="hu-c" type="checkbox"> L’huile a été changée après le test</label>' +
+    champ('hu-m', 'Remarque (facultatif)', 'maxlength="200"') +
+    '<p class="sous2">Au-dessus de 25 % de composés polaires, l’huile n’a plus le droit de servir.</p>' + fin('enregistrer-huile', 'Enregistrer'));
+};
+async function noterHuile(corps) {
+  const { error } = await db.from('controles_huile').insert(Object.assign({ restaurant_id: S.rid, friteuse_id: S.edit, utilisateur_id: S.profil.id, jour: jourService() }, corps));
+  if (error) throw error;
+  fermer(); await rafraichir();
+}
+ACT['enregistrer-huile'] = async el => {
+  const brut = val('hu-t').trim().replace(',', '.').replace('%', '').trim(), choix = val('hu-r'), changee = document.getElementById('hu-c').checked;
+  const taux = brut === '' ? null : Number(brut);
+  if (taux === null && !choix) return alerte('Résultat manquant', 'Tape le taux du testeur, ou choisis le résultat de la bandelette.');
+  if (taux !== null && !(taux >= 0 && taux <= 100)) return alerte('Taux invalide', 'Tape un nombre entre 0 et 100.');
+  const resultat = taux === null ? choix : resultatHuile(taux);
+  el.disabled = true;
+  try { await noterHuile({ taux, resultat, changee, remarque: val('hu-m').trim() || null }); } catch (e) { el.disabled = false; throw e; }
+  if (resultat === 'changer' && !changee) alerte('Huile à changer', 'N’utilise plus cette huile. Change-la, puis touche « Huile changée ».');
+};
+ACT['huile-changee'] = async el => {
+  S.edit = el.dataset.id;
+  if (!await confirmer('Tu as bien changé l’huile de « ' + nomFriteuse(el.dataset.id) + ' » ?')) return;
+  await noterHuile({ resultat: 'neuve', changee: true });
+};
+ACT['modal-friteuse'] = el => {
+  const f = el.dataset.id ? (S.cache.friteuses || []).find(x => x.id === el.dataset.id) : null;
+  S.edit = f ? f.id : null;
+  modal('<h2>' + (f ? 'Modifier la friteuse' : 'Ajouter une friteuse') + '</h2>' + champ('fr-n', 'Nom', 'maxlength="60" placeholder="Friteuse 1" value="' + esc(f ? f.nom : '') + '"') + fin('enregistrer-friteuse', 'Enregistrer'));
+};
+ACT['enregistrer-friteuse'] = async () => {
+  const nom = val('fr-n').trim();
+  if (!nom) return alerte('Nom manquant', 'Indique le nom de la friteuse.');
+  const { error } = S.edit ? await db.from('friteuses').update({ nom }).eq('id', S.edit) : await db.from('friteuses').insert({ restaurant_id: S.rid, nom });
+  if (error) throw error;
+  fermer(); await rafraichir();
+};
+
 V.receptions = async () => {
   const { data, error } = await db.from('receptions').select('*, profils(nom)').eq('restaurant_id', S.rid).order('recu_le', { ascending: false }).limit(30);
   if (error) throw error;
@@ -828,6 +895,14 @@ V.reglages = async () => {
   c += bouton('Ajouter une heure', 'modal-heure', '', 'clair');
   rub('heures', '⏰', 'Heures de relevé', he.map(h => String(h.heure).slice(0, 5)).join(', ') || 'Aucune heure');
   }
+  if (actif('huile')) {
+    const q = await db.from('friteuses').select('*').eq('restaurant_id', r).eq('actif', true).order('cree_le');
+    if (q.error) throw q.error;
+    S.cache.friteuses = q.data;
+    c += '<p class="sous2">Chaque friteuse est contrôlée séparément.</p>' + q.data.map(f => ligne(f.nom, 'Toucher pour modifier', ret('retirer-friteuse', f.id), 'data-a="modal-friteuse" data-id="' + f.id + '"')).join('');
+    c += bouton('Ajouter une friteuse', 'modal-friteuse', '', 'clair');
+    rub('friteuses', '🍟', 'Friteuses', nb(q.data.length, 'friteuse', 'friteuses'));
+  }
   c += '<p class="sous2">Ces jours-là, rien n’est attendu et les rappels sont coupés. Fermé chaque semaine le :</p>';
   c += '<div class="chips">' + JOURS_SEMAINE.map(([n, nom]) => '<button class="chip' + (fj.some(x => x.jour === n) ? ' actif' : '') + '" data-a="jour-ferme" data-v="' + n + '">' + nom + '</button>').join('') + '</div>';
   c += '<h3>Fermetures exceptionnelles</h3>';
@@ -881,6 +956,8 @@ const retirerGen = (table, champ, msg, patch) => async el => {
   await rafraichir();
 };
 ACT['retirer-frigo'] = retirerGen('frigos', 'id', 'Retirer cet équipement ? L’historique est conservé.', { actif: false });
+ACT['suppr-huile'] = retirerGen('controles_huile', 'id', 'Supprimer ce contrôle ?');
+ACT['retirer-friteuse'] = retirerGen('friteuses', 'id', 'Retirer cette friteuse ? L’historique est conservé.', { actif: false });
 ACT['retirer-tache'] = retirerGen('taches_nettoyage', 'id', 'Retirer cette tâche ? L’historique est conservé.', { actif: false });
 ACT['retirer-heure'] = retirerGen('heures_releve', 'id');
 ACT['retirer-fermeture'] = retirerGen('fermetures_exceptionnelles', 'id');
@@ -1663,10 +1740,13 @@ V.dossier = async () => {
     db.from('taches_nettoyage').select('*').eq('restaurant_id', r),
     db.from('receptions').select('*, profils(nom)').eq('restaurant_id', r).gte('recu_le', debut).order('recu_le').limit(5000),
     db.from('dlc_produits').select('*, profils(nom)').eq('restaurant_id', r).gte('date_ouverture', d0).order('date_ouverture').limit(5000),
-    chargerOptions().then(() => ({ data: null }))
+    chargerOptions().then(() => ({ data: null })),
+    db.from('controles_huile').select('*, profils(nom)').eq('restaurant_id', r).gte('jour', d0).order('fait_le').limit(5000),
+    db.from('friteuses').select('*').eq('restaurant_id', r)
   ]);
   for (const x of rep) if (x.error) throw x.error;
-  const [fr, re, ne, ta, rc, dl] = rep.map(x => x.data);
+  const [fr, re, ne, ta, rc, dl, , hu, fri] = rep.map(x => x.data);
+  const H = Object.fromEntries(fri.map(f => [f.id, f.nom]));
   const F = {}; fr.forEach(f => { F[f.id] = f; });
   const T = {}; ta.forEach(t => { T[t.id] = t; });
   const horsNorme = re.filter(x => F[x.frigo_id] && !dansPlage(F[x.frigo_id], Number(x.temperature))).length;
@@ -1676,12 +1756,15 @@ V.dossier = async () => {
   let c = '<button class="btn noprint" data-a="imprimer">Imprimer / enregistrer en PDF</button><div class="dossier">';
   c += '<p><b>Période :</b> du ' + dateFr(d0) + ' au ' + dateFr(J) + '<br>' + [
     garde('temperatures', re) && '<b>Relevés :</b> ' + re.length + ' (dont <span class="rouge-t">' + horsNorme + ' hors norme</span>)',
+    garde('huile', hu) && '<b>Contrôles de l’huile :</b> ' + hu.length,
     garde('nettoyage', ne) && '<b>Nettoyages validés :</b> ' + ne.length,
     garde('receptions', rc) && '<b>Réceptions :</b> ' + rc.length + ' (dont ' + nonConf + ' non conformes)',
     garde('dlc', dl) && '<b>Étiquettes DLC :</b> ' + dl.length].filter(Boolean).join(' · ') + '</p>';
   if (garde('temperatures', re)) c += '<h3>Relevés de température</h3>' + tab(['Date', 'Créneau', 'Équipement', 'Température', 'Attendu', 'Saisi par'],
     re.map(x => { const f = F[x.frigo_id], ok = f ? dansPlage(f, Number(x.temperature)) : true;
       return [dateFr(x.jour), esc(x.creneau || ''), esc(f ? f.nom : 'Équipement retiré'), '<span class="' + (ok ? '' : 'rouge-t') + '">' + esc(deg(x.temperature)) + (ok ? '' : ' ⚠') + '</span>', f ? esc(attendu(f)) : '', esc(nomDe(x))]; }));
+  if (garde('huile', hu)) c += '<h3>Huile de friture</h3>' + tab(['Date', 'Friteuse', 'Composés polaires', 'Résultat', 'Huile changée', 'Remarque', 'Par'],
+    hu.map(x => [dateHeure(x.fait_le), esc(H[x.friteuse_id] || 'Friteuse'), x.taux != null ? num(x.taux) + ' %' : '', '<span class="' + (x.resultat === 'changer' ? 'rouge-t' : '') + '">' + HUILE[x.resultat][0] + '</span>', x.changee ? 'Oui' : '', esc(x.remarque || ''), esc(nomDe(x))]));
   if (garde('nettoyage', ne)) c += '<h3>Nettoyages validés</h3>' + tab(['Date', 'Tâche', 'Zone', 'Validé par', 'Heure'],
     ne.map(x => [dateFr(x.jour), esc(T[x.tache_id] ? T[x.tache_id].nom : 'Tâche retirée'), esc(T[x.tache_id] ? T[x.tache_id].zone : ''), esc(nomDe(x)), heureDe(x.valide_le)]));
   if (garde('receptions', rc)) c += '<h3>Réceptions de marchandise</h3>' + tab(['Date', 'Fournisseur', 'Température', 'Conformité', 'Remarque', 'Reçu par', 'Bon'],
