@@ -358,11 +358,20 @@ function carteNotifs() {
 ACT['activer-notifs'] = async el => {
   if (!pushPossible()) return;
   el.disabled = true; el.textContent = 'Activation…';
-  if (await Notification.requestPermission() !== 'granted') return rafraichir();
-  try { await abonnerPush(); } catch (e) { el.disabled = false; el.textContent = 'Activer les notifications'; throw new Error('Les notifications n’ont pas pu être activées : ' + (e.message || e)); }
+  // certains téléphones ne répondent jamais : on n'attend pas plus de 25 secondes
+  const limite = p => Promise.race([p, new Promise((_, ko) => setTimeout(() => ko(new Error(/SamsungBrowser/.test(navigator.userAgent)
+    ? 'le navigateur Samsung ne répond pas. Ouvre l’application avec Chrome et recommence.' : 'le téléphone ne répond pas. Ferme l’application, rouvre-la et recommence.')), 25000))]);
+  try {
+    if (await limite(Notification.requestPermission()) !== 'granted') return rafraichir();
+    await limite(abonnerPush());
+  } catch (e) { el.disabled = false; el.textContent = 'Activer les notifications'; throw new Error('Les notifications n’ont pas pu être activées : ' + (e.message || e)); }
   await rafraichir();
   alerte('Notifications activées', 'Tu recevras les rappels sur ce téléphone.');
 };
+// retrouver la carte des rappels après avoir touché « Plus tard »
+const lienRappels = () => actif('notifs') && (actif('temperatures') || actif('badge')) && Date.now() - Number(memo('notif-plus-tard')) < 7 * 864e5 && pushPossible() && Notification.permission !== 'granted'
+  ? bouton('🔔 Activer les rappels', 'notif-revoir', '', 'clair') : '';
+ACT['notif-revoir'] = async () => { memo('notif-plus-tard', '0'); await rafraichir(); scrollTo(0, 0); };
 ACT['notif-plus-tard'] = () => { memo('notif-plus-tard', String(Date.now())); return rafraichir(); };
 
 /* ---------------- demarrage ---------------- */
@@ -473,6 +482,7 @@ V.accueil = async () => {
   if (actif('roue')) corps += carte('🎁', 'Cadeaux de la roue', 'Vérifier le code d’un client', '', 'cadeaux');
   if (actif('badge')) corps += carte('⏱️', estAdmin() ? 'Arrivées du personnel' : 'Badge d’arrivée', 'Heure d’arrivée avec photo', '', 'badge');
   corps += '<button class="btn" data-a="aller" data-v="dossier">Contrôle sanitaire : préparer le dossier</button>';
+  corps += lienRappels();
   corps += '<p class="pied">Connecté : ' + esc(S.profil.nom) + ' · <button data-a="deco">Se déconnecter</button></p>';
   return page(entete(resto().nom, 'Hygiène · ' + dateLongue, { droite }), corps);
 };
