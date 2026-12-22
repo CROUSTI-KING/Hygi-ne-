@@ -813,6 +813,7 @@ V.reglages = async () => {
   c += FONCTIONS.map(f => '<div class="carte ligne-edit" style="margin-bottom:10px;padding:12px 16px"><b>' + f[1] + ' ' + esc(f[2]) + '</b><button class="inter" role="switch" aria-checked="' + actif(f[0]) +
     '" aria-label="' + esc(f[2]) + '" data-a="option" data-k="' + f[0] + '"></button></div>').join('');
   rub('fonctions', '🎛️', 'Fonctions affichées', 'Choisir ce qui te sert');
+  S.cache.noms = Object.fromEntries(eq.map(m => [m.profil_id, nomDe(m)]));
   c += eq.map(m => ligne(nomDe(m) || 'Sans nom', (m.role === 'admin' ? 'Administrateur' : 'Employé') + ' · ' + (prevus[m.profil_id] ? prevus[m.profil_id] : 'pas d’emploi du temps') + ' · toucher pour modifier',
     (m.profil_id !== S.profil.id && (m.role === 'employe' || estSuper())) ? ret('retirer-membre', m.profil_id) : '', 'data-a="modal-horaire" data-id="' + m.profil_id + '"')).join('');
   c += bouton('Ajouter une personne', 'modal-personne', '', 'clair');
@@ -1073,9 +1074,10 @@ V.super = async () => {
     '<div class="carte"><b>' + esc(r.nom) + '</b><div class="sous2">' + esc(r.ville || '') + '</div><div class="rang">' +
     '<button class="mini" style="background:var(--j)" data-a="restaurer" data-id="' + r.id + '">Restaurer</button>' +
     '<button class="mini rouge" data-a="suppr-def" data-id="' + r.id + '">Supprimer définitivement</button></div></div>').join('');
+  S.cache.noms = Object.fromEntries(ps.map(p => [p.id, p.nom]));
   c += sect('Utilisateurs') + ps.map(p => '<div class="carte ligne-edit"><div><b>' + esc(p.nom) + '</b><div class="sous2">' +
     ({ super_admin: 'Super administrateur', admin: 'Administrateur', employe: 'Employé' }[p.role] || p.role) + (p.bloque ? ' · bloqué' : '') + '</div></div>' +
-    (p.id === S.profil.id ? '' : '<button class="mini' + (p.bloque ? '' : ' rouge') + '" data-a="bloquer-user" data-id="' + p.id + '" data-v="' + (p.bloque ? '0' : '1') + '">' + (p.bloque ? 'Débloquer' : 'Bloquer') + '</button>') + '</div>').join('');
+    '<div class="rang" style="margin:0;justify-content:flex-end"><button class="mini" data-a="modal-nom" data-id="' + p.id + '">Nom</button>' + (p.id === S.profil.id ? '' : '<button class="mini' + (p.bloque ? '' : ' rouge') + '" data-a="bloquer-user" data-id="' + p.id + '" data-v="' + (p.bloque ? '0' : '1') + '">' + (p.bloque ? 'Débloquer' : 'Bloquer') + '</button>') + '</div></div>').join('');
   return page(entete('Super administrateur', 'Tous les établissements', { retour: !!S.rid }), c);
 };
 ACT['bloquer-resto'] = async el => {
@@ -1588,10 +1590,26 @@ ACT['voir-badge'] = async el => {
   if (error) throw error;
   modal('<h2>Photo d’arrivée</h2><img src="' + esc(data.signedUrl) + '" alt="Photo d’arrivée"><button class="btn" style="margin-top:14px" data-a="fermer">Fermer</button>');
 };
+// un administrateur peut corriger le nom des personnes de son établissement
+async function renommer(id, nom) {
+  const { error } = await db.rpc('renommer_personne', { p_id: id, p_nom: nom });
+  if (error) throw error;
+  if (id === S.profil.id) S.profil.nom = nom;
+}
+ACT['modal-nom'] = el => {
+  S.edit = el.dataset.id;
+  modal('<h2>Modifier le nom</h2>' + champ('no-n', 'Prénom et nom', 'maxlength="60" value="' + esc((S.cache.noms || {})[S.edit] || '') + '"') + fin('enregistrer-personne', 'Enregistrer'));
+};
+ACT['enregistrer-personne'] = async () => {
+  const nom = val('no-n').trim();
+  if (!nom) return alerte('Nom manquant', 'Indique le prénom et le nom.');
+  await renommer(S.edit, nom);
+  fermer(); await rafraichir();
+};
 ACT['modal-horaire'] = el => {
   S.edit = el.dataset.id;
   const mes = (S.cache.plan || []).filter(h => h.profil_id === S.edit);
-  modal('<h2>Emploi du temps</h2><p class="sous2">Touche une heure pour la changer. Touche « Repos » pour un jour de repos.</p>' +
+  modal('<h2>' + esc((S.cache.noms || {})[S.edit] || 'Emploi du temps') + '</h2><button class="mini" data-a="modal-nom" data-id="' + S.edit + '">Modifier le nom</button><p class="sous2">Touche une heure pour la changer. Touche « Repos » pour un jour de repos.</p>' +
     JOURS.map((j, i) => {
       const h = mes.find(x => x.jour_semaine === i + 1), n = i + 1, repos = !h;
       return '<div class="ligne-edit" style="margin:10px 0"><b style="width:96px;flex:none">' + j + '</b>' +
