@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#111111">
+<meta name="robots" content="noindex">
+<link rel="icon" type="image/png" href="icon-192.png">
+<title>La roue des cadeaux</title>
+<script src="config.js"></script>
+<style>
+:root { --j:#FFC400; --n:#111; }
+* { box-sizing:border-box; }
+body { margin:0; min-height:100vh; background:var(--n); color:#fff; font-family:-apple-system,"SF Pro Text",Helvetica,Arial,sans-serif; font-size:18px; line-height:1.45; text-align:center; }
+main { max-width:480px; margin:0 auto; padding:calc(28px + env(safe-area-inset-top)) 18px calc(32px + env(safe-area-inset-bottom)); }
+.nom { color:#d6d6d6; margin:0; }
+h1 { color:var(--j); font-size:38px; line-height:1.1; margin:6px 0 20px; }
+h2 { font-size:25px; line-height:1.2; margin:0 0 10px; }
+.zone-roue { position:relative; width:min(86vw,360px); margin:0 auto 24px; }
+.zone-roue canvas { display:block; width:100%; }
+.zone-roue::before { content:""; position:absolute; z-index:2; top:-10px; left:50%; margin-left:-17px; border:17px solid transparent; border-top:30px solid #fff; border-bottom:0; }
+.carte { background:#fff; color:var(--n); border-radius:20px; padding:22px 18px; }
+.carte p { margin:0 0 16px; }
+.btn { display:block; width:100%; padding:17px; margin:12px 0 0; border:2px solid var(--n); border-radius:16px; background:var(--j); color:var(--n); font-family:inherit; font-weight:800; font-size:19px; line-height:1.2; text-decoration:none; }
+.btn.clair { background:#fff; }
+.btn:disabled { opacity:.55; }
+label { display:block; font-weight:800; text-align:left; margin:0 0 6px; }
+input { width:100%; padding:15px; font:inherit; font-size:22px; border:2px solid var(--n); border-radius:14px; background:#fff; color:var(--n); }
+label.coche { display:flex; gap:12px; align-items:flex-start; font-weight:500; font-size:16px; margin:16px 0 0; }
+.coche input { width:28px; height:28px; flex:none; margin:0; }
+:focus-visible { outline:3px solid #2f6fed; outline-offset:2px; }
+.err { color:#c62828; font-weight:700; margin:12px 0 0; }
+.err:empty { display:none; }
+.petit { font-size:15px; color:#555; margin:14px 0 0 !important; text-align:left; }
+.code { font-size:44px; font-weight:800; letter-spacing:.12em; margin:6px 0 10px; border:3px dashed var(--n); border-radius:14px; padding:8px 0; background:var(--j); }
+section + section { border-top:2px solid #ddd; padding-top:18px; }
+.qr { display:block; width:min(100%,260px); margin:0 auto; }
+details { margin-top:24px; text-align:left; font-size:15px; color:#d6d6d6; }
+summary { color:var(--j); font-weight:700; padding:8px 0; }
+</style>
+</head>
+<body>
+<main id="m"><p>Chargement…</p></main>
+<script>
+'use strict';
+const m = document.getElementById('m'), r = new URLSearchParams(location.search).get('r') || '', cle = 'roue-' + r;
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
+const lire = () => { try { return JSON.parse(localStorage.getItem(cle)); } catch (e) { return null; } };
+let dernier = {};
+const garder = v => { dernier = v; try { localStorage.setItem(cle, JSON.stringify(v)); } catch (e) {} };
+let info = null, cadre = null, angle = 0, telSaisi = '';
+async function rpc(nom, corps) {
+  const x = await fetch(SUPABASE_URL + '/rest/v1/rpc/' + nom, { method: 'POST', headers: { apikey: SUPABASE_KEY, 'Content-Type': 'application/json' }, body: JSON.stringify(corps) });
+  if (!x.ok) throw new Error(x.status);
+  return x.json();
+}
+function dessiner() {
+  const c = document.querySelector('.zone-roue canvas'); if (!c) return;
+  const g = c.getContext('2d'), n = info.lots.length, pas = 2 * Math.PI / n, R = 360;
+  const coul = ['#FFC400', '#ffffff', '#E4572E'];
+  g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, 720, 720); g.translate(R, R); g.rotate(angle);
+  info.lots.forEach((l, i) => {
+    const a = i * pas - Math.PI / 2;
+    g.beginPath(); g.moveTo(0, 0); g.arc(0, 0, R - 8, a, a + pas); g.closePath();
+    g.fillStyle = l.gagnant ? coul[n % 3 === 1 && i === n - 1 ? 1 : i % 3] : '#4a4a4a'; g.fill(); g.lineWidth = 5; g.strokeStyle = '#111'; g.stroke();
+    g.save(); g.rotate(a + pas / 2); g.fillStyle = l.gagnant ? '#111' : '#fff'; g.textAlign = 'right'; g.textBaseline = 'middle';
+    let t = Math.min(38, 300 / n + 14);
+    do { g.font = '800 ' + t + 'px -apple-system, Helvetica, Arial, sans-serif'; t--; } while (g.measureText(l.nom).width > 260 && t > 13);
+    g.fillText(l.nom, R - 30, 0); g.restore();
+  });
+  g.beginPath(); g.arc(0, 0, 46, 0, 7); g.fillStyle = '#111'; g.fill(); g.lineWidth = 8; g.strokeStyle = '#fff'; g.stroke();
+}
+function tourner(id) {
+  const i = Math.max(0, info.lots.findIndex(l => l.id === id)), pas = 2 * Math.PI / info.lots.length;
+  const but = 12 * Math.PI - (i + .25 + Math.random() * .5) * pas;
+  const duree = matchMedia('(prefers-reduced-motion: reduce)').matches ? 1 : 5200, depart = performance.now();
+  return new Promise(ok => {
+    const f = t => { const k = Math.min(1, Math.max(0, (t - depart) / duree)); angle = but * (1 - Math.pow(1 - k, 4)); dessiner(); k < 1 ? requestAnimationFrame(f) : setTimeout(ok, 500); };
+    requestAnimationFrame(f);
+  });
+}
+const carte = h => { cadre.innerHTML = h; };
+const social = () => !!(info && (info.tiktok || info.instagram));
+const reseaux = () => social() && !!info.lien_avis; // deuxième jeu : seulement si l'avis et un réseau sont activés
+const debut = () => info.lien_avis ? etapeAvis() : (social() ? etapeReseaux(1) : etapeTel(1));
+function etapeAvis() {
+  carte('<h2>Votre avis nous intéresse</h2><p>Vous pouvez laisser un avis sur Google, bon ou mauvais. C’est facultatif : vous jouez dans tous les cas, avec les mêmes chances.</p>' +
+    '<a class="btn" id="avis" target="_blank" rel="noopener" href="' + esc(info.lien_avis) + '">Laisser un avis</a><button class="btn clair" id="passer">Passer et jouer</button>');
+  document.getElementById('avis').onclick = () => setTimeout(() => etapeTel(1), 400);
+  document.getElementById('passer').onclick = () => etapeTel(1);
+}
+function etapeReseaux(jeu) {
+  carte((jeu === 2 ? '<h2>Rejouez une fois</h2><p>Abonnez-vous à notre page, puis revenez ici pour tourner la roue une deuxième fois.</p>' : '<h2>Suivez-nous pour jouer</h2><p>Abonnez-vous à notre page, puis revenez ici pour tourner la roue.</p>') +
+    [['tiktok', 'TikTok'], ['instagram', 'Instagram']].filter(x => info[x[0]]).map(x => '<a class="btn" data-res target="_blank" rel="noopener" href="' + esc(info[x[0]]) + '">S’abonner sur ' + x[1] + '</a>').join(''));
+  cadre.querySelectorAll('[data-res]').forEach(l => { l.onclick = () => setTimeout(() => etapeTel(jeu), 400); });
+}
+function etapeTel(jeu) {
+  carte('<form id="f" novalidate><h2>' + (jeu === 2 ? 'Deuxième partie' : 'À vous de jouer') + '</h2><label for="tel">Votre numéro de portable</label><input id="tel" type="tel" inputmode="tel" autocomplete="tel" placeholder="06 12 34 56 78" value="' + esc(telSaisi) + '">' +
+    '<label class="coche"><input id="of" type="checkbox"><span>J’accepte de recevoir les offres de ' + esc(info.nom) + ' par SMS (facultatif).</span></label>' +
+    '<p class="err" id="e" role="alert"></p><button class="btn" id="go">Tourner la roue</button><div id="plus"></div>' +
+    '<p class="petit">' + (jeu === 2 ? 'Utilisez le même numéro que pour la première partie. ' : 'Une seule partie par numéro pour ce jeu. ') + 'Sans la case cochée, aucun SMS : seuls ses 4 derniers chiffres et une empreinte codée sont gardés. Avec la case cochée, le numéro est gardé pour vous envoyer des offres. Vous pouvez demander son retrait au restaurant à tout moment.</p></form>');
+  const proposer = (texte, suite) => { document.getElementById('plus').innerHTML = '<button type="button" class="btn clair" id="autre">' + texte + '</button>'; document.getElementById('autre').onclick = suite; };
+  document.getElementById('f').onsubmit = async ev => {
+    ev.preventDefault();
+    const go = document.getElementById('go'), e = document.getElementById('e'), stop = t => { e.textContent = t; go.disabled = false; };
+    go.disabled = true; e.textContent = ''; document.getElementById('plus').innerHTML = '';
+    telSaisi = document.getElementById('tel').value;
+    let x;
+    try { x = await rpc('roue_jouer', { p_resto: r, p_tel: telSaisi, p_offres: document.getElementById('of').checked, p_jeu: jeu }); }
+    catch (z) { return stop('La connexion a échoué. Réessayez.'); }
+    if (x.etat === 'numero') return stop('Entrez un numéro de portable français, en 06 ou 07.');
+    if (x.etat === 'premier') { proposer('Faire la première partie', debut); return stop('Ce numéro n’a pas encore fait la première partie.'); }
+    if (x.etat === 'deja') {
+      if (jeu === 2) return stop('Ce numéro a déjà joué ses deux parties.');
+      if (reseaux()) proposer('Rejouer avec le deuxième jeu', () => etapeReseaux(2));
+      return stop('Ce numéro a déjà joué cette partie.');
+    }
+    if (x.etat === 'attendre') return stop('Beaucoup de monde joue en ce moment. Réessayez dans quelques minutes.');
+    if (x.etat !== 'ok') return stop('Le jeu est fermé pour le moment.');
+    garder(Object.assign({}, lire() || dernier, { [jeu]: x }));
+    carte('<h2>La roue tourne…</h2>');
+    document.querySelector('.zone-roue').scrollIntoView({ block: 'center' });
+    await tourner(x.lot_id); resultat();
+  };
+}
+// QR code (version 6, correction M, 106 octets maximum), sans bibliothèque
+function qrMatrice(texte) {
+  const d = Array.from(new TextEncoder().encode(texte)), N = 41;
+  if (d.length > 106) throw new Error('Adresse trop longue pour le QR code.');
+  const bits = [], met = (v, n) => { for (let i = n - 1; i >= 0; i--) bits.push(v >> i & 1); };
+  met(4, 4); met(d.length, 8); d.forEach(x => met(x, 8));
+  met(0, Math.min(4, 864 - bits.length)); while (bits.length % 8) bits.push(0);
+  const oct = []; for (let i = 0; i < bits.length; i += 8) oct.push(parseInt(bits.slice(i, i + 8).join(''), 2));
+  for (let k = 0; oct.length < 108; k++) oct.push(k % 2 ? 17 : 236);
+  const mul = (a, b) => { let z = 0; for (let i = 7; i >= 0; i--) { z = (z << 1) ^ ((z >>> 7) * 285); z ^= (b >>> i & 1) * a; } return z; };
+  const gen = Array(16).fill(0); gen[15] = 1;
+  for (let i = 0, r = 1; i < 16; i++, r = mul(r, 2)) for (let j = 0; j < 16; j++) { gen[j] = mul(gen[j], r); if (j < 15) gen[j] ^= gen[j + 1]; }
+  const blocs = [0, 1, 2, 3].map(b => oct.slice(b * 27, b * 27 + 27));
+  const ecs = blocs.map(b => { let r = Array(16).fill(0); for (const x of b) { const f = x ^ r.shift(); r.push(0); r = r.map((v, i) => v ^ mul(gen[i], f)); } return r; });
+  const suite = []; for (let i = 0; i < 27; i++) blocs.forEach(b => suite.push(b[i])); for (let i = 0; i < 16; i++) ecs.forEach(b => suite.push(b[i]));
+  const m = Array.from({ length: N }, () => Array(N).fill(0)), fixe = Array.from({ length: N }, () => Array(N).fill(false));
+  const pose = (x, y, v) => { if (x >= 0 && y >= 0 && x < N && y < N) { m[y][x] = v ? 1 : 0; fixe[y][x] = true; } };
+  for (let i = 0; i < N; i++) { pose(6, i, i % 2 === 0); pose(i, 6, i % 2 === 0); }
+  [[3, 3], [N - 4, 3], [3, N - 4]].forEach(([cx, cy]) => { for (let y = -4; y <= 4; y++) for (let x = -4; x <= 4; x++) { const q = Math.max(Math.abs(x), Math.abs(y)); pose(cx + x, cy + y, q !== 2 && q !== 4); } });
+  for (let y = -2; y <= 2; y++) for (let x = -2; x <= 2; x++) pose(34 + x, 34 + y, Math.max(Math.abs(x), Math.abs(y)) !== 1);
+  const format = 0x5412, f = i => format >> i & 1; // niveau M, masque 0
+  for (let i = 0; i <= 5; i++) pose(8, i, f(i));
+  pose(8, 7, f(6)); pose(8, 8, f(7)); pose(7, 8, f(8));
+  for (let i = 9; i < 15; i++) pose(14 - i, 8, f(i));
+  for (let i = 0; i < 8; i++) pose(N - 1 - i, 8, f(i));
+  for (let i = 8; i < 15; i++) pose(8, N - 15 + i, f(i));
+  pose(8, N - 8, 1);
+  let k = 0;
+  for (let droite = N - 1; droite >= 1; droite -= 2) {
+    if (droite === 6) droite = 5;
+    for (let v = 0; v < N; v++) for (let j = 0; j < 2; j++) {
+      const x = droite - j, y = ((droite + 1) & 2) === 0 ? N - 1 - v : v;
+      if (fixe[y][x]) continue;
+      const bit = k < suite.length * 8 ? suite[k >> 3] >> (7 - (k & 7)) & 1 : 0; k++;
+      m[y][x] = bit ^ ((x + y) % 2 === 0 ? 1 : 0);
+    }
+  }
+  return m;
+}
+function qrCadeau(c) {
+  const g = c.getContext('2d'), t = 12, q = qrMatrice(new URL('./?r=' + r + '&cadeau=' + c.dataset.code, location.href).href);
+  c.width = c.height = 49 * t; g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.fillStyle = '#111';
+  q.forEach((l, y) => l.forEach((v, i) => { if (v) g.fillRect((i + 4) * t, (y + 4) * t, t, t); }));
+}
+function resultat() {
+  const v = lire() || dernier, parties = [v[2], v[1]].filter(Boolean);
+  carte(parties.map(x => x.gagnant ? '<section><h2>Bravo, vous avez gagné : ' + esc(x.lot) + '</h2><canvas class="qr" data-code="' + esc(x.code) + '" role="img" aria-label="QR code du cadeau"></canvas><div class="code">' + esc(x.code) + '</div><p>Montrez ce QR code au comptoir pour recevoir votre cadeau. Faites une capture d’écran pour ne pas le perdre.</p></section>'
+    : '<section><h2>Pas de chance cette fois</h2><p>Merci d’avoir joué, et à bientôt !</p></section>').join('') +
+    (!v[2] && reseaux() ? '<button class="btn" id="encore">Rejouer une fois</button>' : ''));
+  cadre.querySelectorAll('.qr').forEach(qrCadeau);
+  const b = document.getElementById('encore'); if (b) b.onclick = () => etapeReseaux(2);
+}
+(async () => {
+  try { info = await rpc('roue_publique', { p_resto: r }); }
+  catch (e) { m.innerHTML = '<h1>La roue des cadeaux</h1><p>La page n’a pas pu se charger. Vérifiez votre connexion et rechargez.</p>'; return; }
+  const deja = lire(), ouvert = info && info.lots;
+  if (!ouvert && !deja) { m.innerHTML = '<h1>La roue des cadeaux</h1><p>Le jeu est fermé pour le moment.</p>'; return; }
+  m.innerHTML = '<p class="nom">' + esc(ouvert ? [info.nom, info.ville].filter(Boolean).join(' · ') : '') + '</p><h1>Tournez la roue !</h1>' +
+    (ouvert ? '<div class="zone-roue"><canvas width="720" height="720" role="img" aria-label="Roue des cadeaux"></canvas></div>' : '') + '<div class="carte" id="c" aria-live="polite"></div>' +
+    (ouvert ? '<details><summary>Conditions du jeu</summary><p>Jeu gratuit, sans obligation d’achat, organisé par ' + esc(info.nom) + '. ' + (reseaux() ? 'Deux parties au maximum par numéro de portable : la première, puis une deuxième proposée avec l’abonnement à notre page.' : 'Une partie par numéro de portable.') + ' L’avis est facultatif et ne change rien au résultat. Le tirage est fait au hasard.</p><p>Chances : ' +
+      info.lots.map(l => esc(l.nom) + ' ' + String(l.chance).replace('.', ',') + ' %').join(' ; ') + '.</p><p>Pour toute question sur vos données ou pour les faire supprimer, adressez-vous au restaurant.</p></details>' : '');
+  cadre = document.getElementById('c');
+  if (ouvert) dessiner();
+  deja ? resultat() : debut();
+})();
+</script>
+</body>
+</html>

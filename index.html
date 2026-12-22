@@ -9,6 +9,7 @@
 <meta name="apple-mobile-web-app-title" content="Crousti King">
 <meta name="apple-mobile-web-app-status-bar-style" content="black">
 <meta name="theme-color" content="#111111">
+<link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icon-180.png">
 <link rel="icon" type="image/png" href="icon-192.png">
 <title>Crousti King</title>
@@ -54,6 +55,20 @@ button, input, select, textarea { font-family:inherit; touch-action:manipulation
 .chip { display:inline-flex; align-items:center; gap:8px; border:2px solid var(--n); border-radius:999px; padding:10px 18px; background:#fff; color:var(--n); font-weight:800; font-size:17px; }
 .chip.actif { background:var(--n); color:var(--j); }
 .chip .x { background:none; border:0; font-size:20px; font-weight:800; padding:0 0 0 4px; color:inherit; }
+.tampons { display:grid; grid-template-columns:repeat(5,1fr); gap:10px; margin:16px 0 6px; }
+.tampon { aspect-ratio:1; border:2px dashed #999; border-radius:50%; display:flex; align-items:center; justify-content:center; font-size:20px; font-weight:800; color:#777; }
+.tampon.plein { background:var(--j); border:2px solid var(--n); color:var(--n); font-size:24px; }
+.inter { flex:none; width:62px; height:36px; border:2px solid var(--n); border-radius:999px; background:#d9d9d9; padding:0; position:relative; }
+.inter::after { content:''; position:absolute; top:3px; left:3px; width:26px; height:26px; border-radius:50%; background:#fff; border:2px solid var(--n); box-sizing:border-box; transition:left .15s; }
+.inter[aria-checked=true] { background:var(--vert); }
+.inter[aria-checked=true]::after { left:29px; }
+.inter:disabled { opacity:.5; }
+.cases { display:grid; grid-template-columns:1fr 1fr; gap:12px; margin-bottom:14px; }
+.case { display:flex; flex-direction:column; align-items:flex-start; gap:6px; min-width:0; min-height:132px; padding:14px; border:2px solid var(--n); border-radius:18px; background:#fff; color:var(--n); text-align:left; font-size:15px; }
+.case:active { background:var(--j); }
+.case i { font-style:normal; font-size:28px; line-height:1.1; }
+.case b { font-size:18px; line-height:1.2; overflow-wrap:anywhere; }
+.case span { color:var(--g); }
 .aff { text-align:center; font-size:64px; font-weight:800; margin:18px 0 22px; min-height:80px; }
 .pave { display:grid; grid-template-columns:repeat(3,1fr); gap:12px; margin-bottom:12px; }
 .touche { height:74px; font-size:32px; font-weight:700; border:2px solid var(--n); border-radius:18px; background:#fff; color:var(--n); }
@@ -188,7 +203,7 @@ const sect = t => '<h3 class="sect">' + esc(t) + '</h3>';
 const bouton = (txt, act, extra = '', cl = '') => '<button class="btn ' + cl + '" data-a="' + act + '" ' + extra + '>' + esc(txt) + '</button>';
 
 /* ---------------- navigation ---------------- */
-const RETOUR = { clavier:'temperatures', 'reception-form':'receptions', 'dlc-form':'dlc', demande:'reglages', 'commande-four':'commande', 'badge-form':'badge',
+const RETOUR = { reglages: () => S.p.s ? aller('reglages') : aller('accueil'), roue: () => S.p.s ? aller('roue') : aller('reglages'), contacts:'roue', fidelite: () => S.p.tel ? aller('fidelite') : aller('accueil'), clavier:'temperatures', 'reception-form':'receptions', 'dlc-form':'dlc', demande:'reglages', 'commande-four':'commande', 'badge-form':'badge',
   'commande-zone': () => aller('commande-four', { id: S.p.id }) };
 async function rendre(garder) {
   const y = garder ? window.scrollY : 0;
@@ -203,6 +218,34 @@ async function rendre(garder) {
 const aller = (v, p) => { fermer(); S.vue = v; S.p = p || {}; return rendre(false); };
 const rafraichir = () => rendre(true);
 
+/* ---------------- fonctions choisies par chaque etablissement ---------------- */
+const FONCTIONS = [['temperatures', '🌡️', 'Températures'], ['receptions', '📦', 'Réceptions'], ['dlc', '🏷️', 'Étiquettes DLC'],
+  ['nettoyage', '✨', 'Nettoyage'], ['commande', '🛒', 'Passer la commande'], ['badge', '⏱️', 'Arrivées du personnel'],
+  ['fidelite', '⭐', 'Carte de fidélité', true], ['roue', '🎁', 'Roue des cadeaux', true],
+  ['notifs', '🔔', 'Rappels sur le téléphone']];
+// affiché par défaut (on note ce qui est retiré), sauf les fonctions marquées « true » : à activer par l'administrateur
+async function chargerOptions() {
+  const { data, error } = await db.from('options_restaurant').select('masquees, actives').eq('restaurant_id', S.rid).maybeSingle();
+  if (error && !['PGRST205', '42P01'].includes(error.code)) throw error; // table pas encore créée : tout reste affiché
+  S.masquees = (data && data.masquees) || [];
+  S.actives = (data && data.actives) || [];
+}
+const enPlus = k => FONCTIONS.some(f => f[0] === k && f[3]);
+const actif = k => enPlus(k) ? (S.actives || []).includes(k) : !(S.masquees || []).includes(k);
+ACT['option'] = async el => {
+  if (!estAdmin()) return;
+  const k = el.dataset.k, coupe = actif(k);
+  el.disabled = true;
+  try {
+    await chargerOptions(); // repart de l'état enregistré, au cas où un autre administrateur vient de le changer
+    const masquees = S.masquees.filter(x => x !== k).concat(coupe && !enPlus(k) ? [k] : []);
+    const actives = S.actives.filter(x => x !== k).concat(!coupe && enPlus(k) ? [k] : []);
+    const { error } = await db.from('options_restaurant').upsert({ restaurant_id: S.rid, masquees, actives });
+    if (error) throw ['PGRST205', '42P01'].includes(error.code) ? new Error('Il manque le bloc SQL des options dans Supabase.') : error;
+    await rafraichir();
+  } finally { el.disabled = false; }
+};
+
 /* ---------------- chargement des donnees du jour ---------------- */
 async function chargerJour() {
   const r = S.rid, J = jourService(), il31 = ajouteJours(J, -31);
@@ -216,10 +259,12 @@ async function chargerJour() {
     db.from('jours_fermeture').select('*').eq('restaurant_id', r),
     db.from('fermetures_exceptionnelles').select('*').eq('restaurant_id', r),
     db.from('dlc_produits').select('*').eq('restaurant_id', r).eq('termine', false).order('dlc'),
-    db.from('receptions').select('id').eq('restaurant_id', r).gte('recu_le', debut.toISOString())
+    db.from('receptions').select('id').eq('restaurant_id', r).gte('recu_le', debut.toISOString()),
+    chargerOptions().then(() => ({ data: null }))
   ]);
   for (const x of rep) if (x.error) throw x.error;
   const [fr, he, re, ta, ne, fj, fe, dl, rc] = rep.map(x => x.data);
+  const avecT = actif('temperatures'), avecN = actif('nettoyage');
   const heures = he.map(h => String(h.heure).slice(0, 5)).sort(triH);
   const maintenant = hhmm(new Date()), mN = ordreH(maintenant);
   const passe = h => ordreH(h) <= mN;
@@ -230,7 +275,7 @@ async function chargerJour() {
   for (const x of re) if (x.creneau === creneau && !parFrigo[x.frigo_id]) parFrigo[x.frigo_id] = x;
   const aFaire = fr.filter(f => !parFrigo[f.id]);
   const taches = [];
-  for (const t of ta) {
+  if (avecN) for (const t of ta) {
     const dern = ne.find(n => n.tache_id === t.id);
     const fait = !!dern && dern.jour === J;
     const fen = t.frequence === 'hebdomadaire' ? 7 : (t.frequence === 'mensuel' ? 30 : 0);
@@ -239,9 +284,9 @@ async function chargerJour() {
   }
   taches.sort((a, b) => triTaches(a.t, b.t));
   // ce qui est deja du a cette heure-ci (les relevés et tâches plus tard ne comptent pas encore)
-  const tempDu = !heures.length || heures.some(passe);
+  const tempDu = avecT && (!heures.length || heures.some(passe));
   const plusTard = [];
-  if (fr.length) heures.filter(h => !passe(h)).forEach(h => plusTard.push(h));
+  if (avecT && fr.length) heures.filter(h => !passe(h)).forEach(h => plusTard.push(h));
   taches.filter(x => !x.fait && !x.maintenant).forEach(x => plusTard.push(x.t.heure));
   plusTard.sort(triH);
   return { J, fr, creneau, ferme, re, parFrigo, aFaire, taches, dl, nbRec: rc.length, tempDu, prochain: plusTard[0] || null };
@@ -277,6 +322,41 @@ function ecranInscription(msg) {
     '<div class="erreur" id="msg">' + esc(msg || '') + '</div></div>' +
     '<button class="btn clair" data-a="ecran-connexion">J’ai déjà un compte</button></main>';
 }
+
+/* ---------------- notifications ---------------- */
+const VAPID_PUBLIQUE = 'BESLH0dt-kbViGrLhocg6q8xZVdRXOqrvWkolnFfxB1lJpWQQTBrhvsrU0cqAArz29t9foT2nqsYM-dNRv2LF3k';
+const pushPossible = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+const estIphone = () => /iPhone|iPad|iPod/.test(navigator.userAgent);
+const ecranAccueilIphone = () => window.navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
+const versOctets = s => { s = s.replace(/-/g, '+').replace(/_/g, '/'); while (s.length % 4) s += '='; return Uint8Array.from(atob(s), c => c.charCodeAt(0)); };
+async function abonnerPush() {
+  const reg = await navigator.serviceWorker.register('sw.js');
+  await navigator.serviceWorker.ready;
+  const sub = (await reg.pushManager.getSubscription()) || (await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: versOctets(VAPID_PUBLIQUE) }));
+  const j = sub.toJSON();
+  const { error } = await db.rpc('enregistrer_abonnement', { p_endpoint: j.endpoint, p_p256dh: j.keys.p256dh, p_auth: j.keys.auth });
+  if (error) throw error;
+}
+// à chaque ouverture : si c'est déjà autorisé, on renouvelle l'abonnement sans rien demander
+function suivrePush() { if (pushPossible() && Notification.permission === 'granted') abonnerPush().catch(() => {}); }
+function carteNotifs() {
+  if (!actif('notifs') || !(actif('temperatures') || actif('badge'))) return '';
+  if (memo('notif-plus-tard') && Date.now() - Number(memo('notif-plus-tard')) < 7 * 864e5) return '';
+  const carte = (titre, txt, plus) => '<div class="carte"><b>🔔 ' + titre + '</b><p class="sous2">' + txt + '</p><div class="rang">' + (plus || '') + '<button class="mini" data-a="notif-plus-tard">Plus tard</button></div></div>';
+  if (!pushPossible()) return estIphone() && !ecranAccueilIphone() ? carte('Recevoir les rappels', 'Ajoute d’abord l’application à l’écran d’accueil : bouton Partager, puis « Sur l’écran d’accueil ». Ouvre-la ensuite depuis la nouvelle icône.') : '';
+  if (Notification.permission === 'granted') return '';
+  if (Notification.permission === 'denied') return carte('Rappels bloqués', 'Les notifications sont refusées sur ce téléphone. Pour les réactiver : Réglages de l’iPhone, Notifications, Crousti King.');
+  return carte('Recevoir les rappels', 'Un rappel aux heures de relevé, et un autre si tu oublies ton badge d’arrivée.', '<button class="mini" style="background:var(--j)" data-a="activer-notifs">Activer les notifications</button>');
+}
+ACT['activer-notifs'] = async el => {
+  if (!pushPossible()) return;
+  el.disabled = true; el.textContent = 'Activation…';
+  if (await Notification.requestPermission() !== 'granted') return rafraichir();
+  try { await abonnerPush(); } catch (e) { el.disabled = false; el.textContent = 'Activer les notifications'; throw new Error('Les notifications n’ont pas pu être activées : ' + (e.message || e)); }
+  await rafraichir();
+  alerte('Notifications activées', 'Tu recevras les rappels sur ce téléphone.');
+};
+ACT['notif-plus-tard'] = () => { memo('notif-plus-tard', String(Date.now())); return rafraichir(); };
 
 /* ---------------- demarrage ---------------- */
 async function chargerRestos() {
@@ -316,11 +396,19 @@ async function demarrer(msg) {
     return ecranSimple('Aucun établissement', 'Ton compte n’est rattaché à aucun établissement. Contacte ton administrateur.',
       '<button class="btn" data-a="deco">Se déconnecter</button>');
   }
+  // lien ouvert depuis une notification, ou QR code d'un cadeau scanné par l'équipe
+  const q = new URLSearchParams(location.search), cadeau = (q.get('cadeau') || '').toUpperCase(), rs = S.restos.find(x => x.id === q.get('r'));
+  if (q.get('r')) history.replaceState(null, '', location.pathname);
+  if (rs) { S.rid = rs.id; memo('rid', S.rid); }
   if (!estSuper() && resto().bloque) {
     return ecranSimple('Accès bloqué', 'L’accès à cet établissement est suspendu. Contacte le support.',
       (S.restos.length > 1 ? '<button class="btn" data-a="changer">Changer d’établissement</button>' : '') + '<button class="btn clair" data-a="deco">Se déconnecter</button>');
   }
-  return aller('accueil');
+  suivrePush();
+  if (rs && cadeau) return aller('cadeaux', { code: cadeau });
+  if (rs && ['temperatures', 'badge'].includes(q.get('v'))) return aller(q.get('v'));
+  await aller('accueil');
+  if (cadeau) alerte('Autre établissement', 'Ce cadeau vient d’un établissement auquel tu n’as pas accès.');
 }
 
 /* ---------------- accueil ---------------- */
@@ -354,25 +442,28 @@ V.accueil = async () => {
     }
   }
   if (D.ferme) corps += '<div class="carte"><b>Fermé aujourd’hui</b><p class="sous2">Rien n’est attendu et les rappels sont coupés.</p></div>';
-  if (!D.ferme) corps += '<div class="carte"><div class="grand">' + (toutFait ? '✅ ' : '') + esc(titreJour) + '</div>' +
+  if (!D.ferme && (actif('temperatures') || actif('nettoyage'))) corps += '<div class="carte"><div class="grand">' + (toutFait ? '✅ ' : '') + esc(titreJour) + '</div>' +
     (D.prochain ? '<div class="sous2" style="margin-top:6px">Prochaine tâche à ' + esc(D.prochain) + '</div>' : '') +
     '<div class="progres"><i style="width:' + pct + '%"></i></div></div>';
   corps += '<div class="carte ligne-edit"><div><div class="sous2">Établissement</div><b>' + esc([resto().nom, resto().ville].filter(Boolean).join(' · ')) + '</b></div>' +
     ((estSuper() || S.restos.length > 1) ? '<button class="mini" data-a="changer">Changer</button>' : '') + '</div>';
+  corps += carteNotifs();
   if (vraiSuper()) corps += '<div class="carte"><div class="sous2">Ma vue dans ce restaurant</div><div class="choix">' +
     [['super', 'Super admin'], ['admin', 'Administrateur'], ['employe', 'Employé']].map(m => '<button class="chip' + (modeVue() === m[0] ? ' actif' : '') + '" data-a="mode" data-m="' + m[0] + '">' + m[1] + '</button>').join('') + '</div></div>';
   if (estSuper()) corps += '<button class="btn noir" data-a="aller" data-v="super">Espace super administrateur</button>';
-  corps += sect('Aujourd’hui');
-  corps += carte('🌡️', 'Températures',
+  if (FONCTIONS.some(f => f[0] !== 'notifs' && actif(f[0]))) corps += sect('Aujourd’hui');
+  if (actif('temperatures')) corps += carte('🌡️', 'Températures',
     D.fr.length ? 'Relevé de ' + (D.creneau || 'la journée') + ' : ' + (D.fr.length - D.aFaire.length) + ' sur ' + D.fr.length : 'Aucun équipement configuré',
     D.fr.length ? (!D.tempDu ? badge('À faire à ' + D.creneau, 'noir') : (D.aFaire.length ? badge(D.aFaire.length + ' à faire') : badge('Tout est fait', 'vert'))) : '', 'temperatures');
-  corps += carte('📦', 'Réceptions', D.nbRec + ' aujourd’hui', '', 'receptions');
-  corps += carte('🏷️', 'Étiquettes DLC', D.dl.length + (D.dl.length > 1 ? ' produits en cours' : ' produit en cours'),
+  if (actif('receptions')) corps += carte('📦', 'Réceptions', D.nbRec + ' aujourd’hui', '', 'receptions');
+  if (actif('dlc')) corps += carte('🏷️', 'Étiquettes DLC', D.dl.length + (D.dl.length > 1 ? ' produits en cours' : ' produit en cours'),
     dlcPer ? badge(dlcPer + (dlcPer > 1 ? ' périmés' : ' périmé'), 'rouge') : (dlcAuj ? badge(dlcAuj + ' DLC ce soir') : ''), 'dlc');
-  corps += carte('✨', 'Nettoyage', 'Du jour : ' + D.taches.filter(x => x.fait).length + ' sur ' + D.taches.length + (netPlusTard ? ' · ' + netPlusTard + ' plus tard' : ''),
+  if (actif('nettoyage')) corps += carte('✨', 'Nettoyage', 'Du jour : ' + D.taches.filter(x => x.fait).length + ' sur ' + D.taches.length + (netPlusTard ? ' · ' + netPlusTard + ' plus tard' : ''),
     D.taches.length ? (netAFaire ? badge(netAFaire + ' à faire') : badge(netPlusTard ? 'À jour pour le moment' : 'Tout est fait', 'vert')) : '', 'nettoyage');
-  corps += carte('🛒', 'Passer la commande', 'Produits à commander aux fournisseurs', '', 'commande');
-  corps += carte('⏱️', estAdmin() ? 'Arrivées du personnel' : 'Badge d’arrivée', 'Heure d’arrivée avec photo', '', 'badge');
+  if (actif('commande')) corps += carte('🛒', 'Passer la commande', 'Produits à commander aux fournisseurs', '', 'commande');
+  if (actif('fidelite')) corps += carte('⭐', 'Carte de fidélité', 'Ajouter un tampon à un client', '', 'fidelite');
+  if (actif('roue')) corps += carte('🎁', 'Cadeaux de la roue', 'Vérifier le code d’un client', '', 'cadeaux');
+  if (actif('badge')) corps += carte('⏱️', estAdmin() ? 'Arrivées du personnel' : 'Badge d’arrivée', 'Heure d’arrivée avec photo', '', 'badge');
   corps += '<button class="btn" data-a="aller" data-v="dossier">Contrôle sanitaire : préparer le dossier</button>';
   corps += '<p class="pied">Connecté : ' + esc(S.profil.nom) + ' · <button data-a="deco">Se déconnecter</button></p>';
   return page(entete(resto().nom, 'Hygiène · ' + dateLongue, { droite }), corps);
@@ -683,6 +774,11 @@ ACT['annuler-net'] = async el => {
   await rafraichir();
 };
 
+/* ---------------- petites cases : chaque rubrique s'ouvre toute seule ---------------- */
+// r = [clé, icône, titre, résumé, contenu] ; une rubrique sans contenu ouvre directement l'écran « clé »
+const cases = (vue, rubs) => '<div class="cases">' + rubs.map(r => '<button class="case" data-a="aller" data-v="' + (r[4] == null ? r[0] : vue) + '"' + (r[4] == null ? '' : ' data-s="' + r[0] + '"') + '><i>' + r[1] + '</i><b>' + esc(r[2]) + '</b><span>' + esc(r[3]) + '</span></button>').join('') + '</div>';
+const nb = (n, un, plusieurs) => n ? n + ' ' + (n > 1 ? plusieurs : un) : 'Rien pour le moment';
+
 /* ---------------- reglages (administrateur) ---------------- */
 V.reglages = async () => {
   if (!estAdmin()) { S.vue = 'accueil'; S.p = {}; return V.accueil(); }
@@ -698,7 +794,8 @@ V.reglages = async () => {
     db.from('planning_employes').select('*').eq('restaurant_id', r),
     db.from('fournisseurs').select('*').eq('restaurant_id', r).order('nom'),
     db.from('produits_fournisseur').select('*').eq('restaurant_id', r),
-    db.from('zones_fournisseur').select('*').eq('restaurant_id', r).order('cree_le')
+    db.from('zones_fournisseur').select('*').eq('restaurant_id', r).order('cree_le'),
+    chargerOptions().then(() => ({ data: null }))
   ]);
   for (const x of rep) if (x.error) throw x.error;
   const [eq, fr, he, fj, fe, ta, ty, ho, fo, pr, zo] = rep.map(x => x.data);
@@ -709,23 +806,34 @@ V.reglages = async () => {
   const ligne = (titre, sous, retirer, edit) => '<div class="carte ligne-edit"><' + (edit ? 'button' : 'div') + ' class="infos" ' + (edit || '') + '><b>' + esc(titre) + '</b>' +
     (sous ? '<div class="sous2">' + esc(sous) + '</div>' : '') + '</' + (edit ? 'button' : 'div') + '>' + (retirer || '') + '</div>';
   const ret = (act, id) => '<button class="retirer" data-a="' + act + '" data-id="' + id + '">Retirer</button>';
-  let c = sect('Équipe');
+  let c = '';
+  const rubs = [], rub = (k, ico, titre, sous) => { rubs.push([k, ico, titre, sous, c]); c = ''; };
+  c += '<p class="sous2">Garde seulement ce qui te sert. Une fonction désactivée disparaît pour toute l’équipe de cet établissement. Rien n’est effacé : tu la retrouves en la réactivant.</p>';
+  c += FONCTIONS.map(f => '<div class="carte ligne-edit" style="margin-bottom:10px;padding:12px 16px"><b>' + f[1] + ' ' + esc(f[2]) + '</b><button class="inter" role="switch" aria-checked="' + actif(f[0]) +
+    '" aria-label="' + esc(f[2]) + '" data-a="option" data-k="' + f[0] + '"></button></div>').join('');
+  rub('fonctions', '🎛️', 'Fonctions affichées', 'Choisir ce qui te sert');
   c += eq.map(m => ligne(nomDe(m) || 'Sans nom', (m.role === 'admin' ? 'Administrateur' : 'Employé') + ' · ' + (prevus[m.profil_id] ? prevus[m.profil_id] : 'pas d’emploi du temps') + ' · toucher pour modifier',
     (m.profil_id !== S.profil.id && (m.role === 'employe' || estSuper())) ? ret('retirer-membre', m.profil_id) : '', 'data-a="modal-horaire" data-id="' + m.profil_id + '"')).join('');
   c += bouton('Ajouter une personne', 'modal-personne', '', 'clair');
-  c += sect('Équipements à relever');
+  rub('equipe', '👥', 'Équipe', nb(eq.length, 'personne', 'personnes'));
+  if (actif('temperatures')) {
   c += fr.map(f => ligne(f.nom, 'Attendu : ' + attendu(f) + ' · toucher pour modifier', ret('retirer-frigo', f.id), 'data-a="modal-equip" data-id="' + f.id + '"')).join('');
   c += bouton('Ajouter un équipement', 'modal-equip', '', 'clair');
-  c += sect('Heures de relevé');
+  rub('equipements', '🌡️', 'Équipements à relever', nb(fr.length, 'équipement', 'équipements'));
+  }
+  if (actif('temperatures')) {
   c += '<div class="chips">' + he.map(h => '<span class="chip">' + esc(h.heure) + '<button class="x" data-a="retirer-heure" data-id="' + h.id + '">×</button></span>').join('') + '</div>';
   c += bouton('Ajouter une heure', 'modal-heure', '', 'clair');
-  c += sect('Jours de fermeture') + '<p class="sous2">Ces jours-là, rien n’est attendu et les rappels sont coupés. Fermé chaque semaine le :</p>';
+  rub('heures', '⏰', 'Heures de relevé', he.map(h => String(h.heure).slice(0, 5)).join(', ') || 'Aucune heure');
+  }
+  c += '<p class="sous2">Ces jours-là, rien n’est attendu et les rappels sont coupés. Fermé chaque semaine le :</p>';
   c += '<div class="chips">' + JOURS_SEMAINE.map(([n, nom]) => '<button class="chip' + (fj.some(x => x.jour === n) ? ' actif' : '') + '" data-a="jour-ferme" data-v="' + n + '">' + nom + '</button>').join('') + '</div>';
   c += '<h3>Fermetures exceptionnelles</h3>';
   c += fe.map(f => ligne(dateFr(f.date_debut) + (f.date_fin !== f.date_debut ? ' → ' + dateFr(f.date_fin) : ''), f.motif || '', ret('retirer-fermeture', f.id))).join('') ||
     '<p class="sous2">Aucune fermeture prévue (congés, travaux, jours fériés).</p>';
   c += bouton('Ajouter une fermeture', 'modal-fermeture', '', 'clair');
-  c += sect('Plan de nettoyage');
+  rub('fermeture', '🚪', 'Jours de fermeture', JOURS_SEMAINE.filter(([n]) => fj.some(x => x.jour === n)).map(x => x[1]).join(', ') || 'Ouvert tous les jours');
+  if (actif('nettoyage')) {
   const taTri = ta.slice().sort(triTaches);
   S.cache.taches = taTri;
   c += '<p class="sous2">Mets une heure à chaque tâche : elle ne compte comme « à faire » qu’à partir de cette heure-là. Les flèches règlent l’ordre dans lequel l’équipe voit les tâches.</p>';
@@ -735,19 +843,32 @@ V.reglages = async () => {
     '<button data-a="ordre-tache" data-d="1" data-id="' + t.id + '"' + (i < taTri.length - 1 ? '' : ' disabled') + ' aria-label="Descendre">↓</button></div>' + ret('retirer-tache', t.id),
     'data-a="modal-tache" data-id="' + t.id + '"')).join('');
   c += bouton('Ajouter une tâche', 'modal-tache', '', 'clair');
-  c += sect('Types d’étiquettes');
+  rub('nettoyage', '✨', 'Plan de nettoyage', nb(ta.length, 'tâche', 'tâches'));
+  }
+  if (actif('dlc')) {
   c += ty.map(t => ligne(t.nom, 'Conservation : J+' + t.jours, ret('retirer-type', t.id))).join('');
   c += bouton('Ajouter un type', 'modal-type', '', 'clair');
-  c += sect('Zones de commande') + '<p class="sous2">Une seule liste pour tous les fournisseurs de cet établissement. Pour commander, on choisit le fournisseur, puis la zone.</p>';
+  rub('etiquettes', '🏷️', 'Étiquettes DLC', nb(ty.length, 'type', 'types'));
+  }
+  if (actif('commande')) {
+  c += '<p class="sous2">Une seule liste pour tous les fournisseurs de cet établissement. Pour commander, on choisit le fournisseur, puis la zone.</p>';
   c += '<div class="chips">' + (zo.map(z => '<span class="chip">' + esc(z.nom) + '<button class="x" data-a="retirer-zone" data-id="' + z.id + '" aria-label="Retirer">×</button></span>').join('') ||
     '<span class="sous2">Aucune zone pour le moment.</span>') + '</div>';
   c += bouton('Ajouter une zone', 'modal-zone', '', 'clair');
-  c += sect('Fournisseurs');
+  rub('zones', '📍', 'Zones de commande', nb(zo.length, 'zone', 'zones'));
+  }
+  if (actif('commande')) {
   c += fo.map(f => ligne(f.nom, pr.filter(p => p.fournisseur_id === f.id).length + ' produit(s) · toucher pour modifier', ret('retirer-four', f.id), 'data-a="modal-produits" data-id="' + f.id + '"')).join('');
   c += bouton('Ajouter un fournisseur', 'modal-four', '', 'clair');
   if (S.restos.some(x => x.id !== S.rid && x.role === 'admin')) c += bouton('Copier les fournisseurs d’un autre établissement', 'modal-copier-four', '', 'clair');
-  if (!estSuper()) c += sect('Établissements') + bouton('Demander un nouvel établissement', 'aller', 'data-v="demande"', 'clair');
-  return page(entete('Réglages', resto().nom, { retour: true }), c);
+  rub('fournisseurs', '🛒', 'Fournisseurs', nb(fo.length, 'fournisseur', 'fournisseurs'));
+  }
+  if (actif('fidelite')) { c += await reglagesFidelite(); rub('fidelite', '⭐', 'Carte de fidélité', S.cache.fid ? S.cache.fid.tampons + ' tampons' : 'À régler'); }
+  if (actif('roue')) rubs.push(['roue', '🎁', 'Roue des cadeaux', 'Jeu pour les clients']);
+  if (!estSuper()) rubs.push(['demande', '🏪', 'Nouvel établissement', 'Faire une demande']);
+  const ouverte = rubs.find(x => x[4] != null && x[0] === S.p.s);
+  return ouverte ? page(entete(ouverte[2], resto().nom, { retour: true }), ouverte[4])
+    : page(entete('Réglages', resto().nom, { retour: true }), cases('reglages', rubs));
 };
 
 const retirerGen = (table, champ, msg, patch) => async el => {
@@ -1325,6 +1446,80 @@ ACT['retirer-produit'] = async el => {
 };
 ACT['fermer-reglages'] = async () => { fermer(); await rafraichir(); };
 
+/* ---------------- carte de fidélité ---------------- */
+async function lireFidelite() {
+  const { data, error } = await db.from('fidelite_reglages').select('*').eq('restaurant_id', S.rid).maybeSingle();
+  if (error) throw ['PGRST205', '42P01'].includes(error.code) ? new Error('Il manque le bloc SQL de la fidélité dans Supabase.') : error;
+  return data;
+}
+const lienFidelite = () => new URL('fidelite.html?r=' + S.rid, location.href.split(/[?#]/)[0]).href;
+async function reglagesFidelite() {
+  const f = await lireFidelite(); S.cache.fid = f;
+  return '<button class="carte" data-a="modal-fidelite"><b>' + (f ? esc(f.tampons + ' tampons = ' + f.cadeau) : 'Choisir le cadeau') + '</b><div class="sous2">' + (f ? 'Toucher pour modifier' : 'À faire avant de donner les premiers tampons') + '</div></button>' +
+    (f ? '<p class="sous2">Lien pour que tes clients voient leur carte :</p><div class="carte" style="overflow-wrap:anywhere;user-select:all;-webkit-user-select:all">' + esc(lienFidelite()) + '</div>' + bouton('Voir l’affiche à imprimer', 'fid-affiche') + bouton('Copier le lien', 'copier-fidelite', '', 'clair') : '');
+}
+ACT['copier-fidelite'] = async el => {
+  try { await navigator.clipboard.writeText(lienFidelite()); el.textContent = 'Lien copié ✓'; }
+  catch (e) { alerte('Copie impossible', 'Reste appuyé sur le lien pour le copier.'); }
+};
+ACT['modal-fidelite'] = () => {
+  const f = S.cache.fid || { tampons: 10, cadeau: '' };
+  modal('<h2>Carte de fidélité</h2>' + champ('fi-n', 'Nombre de tampons', 'type="number" inputmode="numeric" min="2" max="30" value="' + f.tampons + '"') +
+    champ('fi-c', 'Cadeau', 'maxlength="60" placeholder="Un menu offert" value="' + esc(f.cadeau) + '"') + fin('enregistrer-fidelite', 'Enregistrer'));
+};
+ACT['enregistrer-fidelite'] = async () => {
+  const tampons = Number(val('fi-n')), cadeau = val('fi-c').trim();
+  if (!Number.isInteger(tampons) || tampons < 2 || tampons > 30) return alerte('Nombre invalide', 'Mets un nombre entre 2 et 30.');
+  if (!cadeau) return alerte('Cadeau manquant', 'Indique ce que le client gagne.');
+  const { error } = await db.from('fidelite_reglages').upsert({ restaurant_id: S.rid, tampons, cadeau });
+  if (error) throw error;
+  fermer(); await rafraichir();
+};
+const grilleTampons = (n, total) => '<div class="tampons">' + Array.from({ length: total }, (_, i) => '<div class="tampon' + (i < n ? ' plein' : '') + '">' + (i < n ? '★' : i + 1) + '</div>').join('') + '</div>';
+const telLisible = t => t.replace(/(\d{2})(?=\d)/g, '$1 ');
+const telPropre = s => { const t = String(s).replace(/\D/g, '').replace(/^(?:00)?33(?:0)?(?=\d{9}$)/, '0'); return /^0[1-9]\d{8}$/.test(t) ? t : null; };
+V.fidelite = async p => {
+  const f = await lireFidelite();
+  const haut = entete('Carte de fidélité', f ? f.tampons + ' tampons = ' + f.cadeau : '', { retour: true });
+  if (!f) return page(haut, '<div class="carte"><b>Pas encore réglée</b><p class="sous2">' + (estAdmin() ? 'Choisis le nombre de tampons et le cadeau dans Réglages.' : 'Demande à ton administrateur de choisir le cadeau.') + '</p></div>');
+  if (!p.tel) return page(haut, '<div class="carte"><label for="fi-t">Numéro de téléphone du client</label><input id="fi-t" type="tel" inputmode="tel" autocomplete="off" placeholder="06 12 34 56 78">' +
+    '<button class="btn" style="margin:18px 0 0" data-a="fid-chercher">Voir sa carte</button></div><p class="sous2">Dis au client que son numéro est enregistré pour sa carte de fidélité.</p>');
+  const { data, error } = await db.from('fidelite_cartes').select('id, tampons').eq('restaurant_id', S.rid).eq('tel', p.tel).maybeSingle();
+  if (error) throw error;
+  const n = data ? data.tampons : 0, plein = n >= f.tampons;
+  return page(haut, '<div class="carte"><div class="sous2">' + (data ? 'Client' : 'Nouveau client') + '</div><b>' + telLisible(p.tel) + '</b>' + grilleTampons(n, f.tampons) +
+    '<div class="rang">' + (plein ? badge('Cadeau gagné : ' + f.cadeau, 'vert') : '<span class="sous2">Encore ' + (f.tampons - n) + ' pour : ' + esc(f.cadeau) + '</span>') + '</div></div>' +
+    (plein ? bouton('Cadeau donné, recommencer la carte', 'fid-action', 'data-k="cadeau"') : bouton('Ajouter un tampon', 'fid-action', 'data-k="tampon"')) +
+    bouton('Client suivant', 'aller', 'data-v="fidelite"', 'clair') +
+    '<div class="rang">' + (n && !plein || n === f.tampons ? '<button class="mini" data-a="fid-action" data-k="retirer">Retirer un tampon (erreur)</button>' : '') +
+    (estAdmin() && data ? '<button class="mini rouge" data-a="fid-suppr" data-id="' + data.id + '">Supprimer la carte</button>' : '') + '</div>');
+};
+ACT['fid-chercher'] = () => {
+  const tel = telPropre(val('fi-t'));
+  return tel ? aller('fidelite', { tel }) : alerte('Numéro invalide', 'Tape les 10 chiffres du numéro, par exemple 06 12 34 56 78.');
+};
+ACT['fid-action'] = async el => {
+  const k = el.dataset.k, tel = S.p.tel;
+  if (k === 'cadeau' && !await confirmer('Tu as bien donné le cadeau ? La carte repart à zéro.')) return;
+  if (k === 'retirer' && !await confirmer('Retirer un tampon de cette carte ?')) return;
+  el.disabled = true;
+  try {
+    const faire = async force => { const { data, error } = await db.rpc('fidelite_action', { p_resto: S.rid, p_tel: tel, p_action: k, p_force: force }); if (error) throw error; return data; };
+    const d = await faire(false);
+    if (d.etat === 'recent') {
+      if (!await confirmer('Ce client a déjà eu un tampon il y a ' + (d.minutes < 1 ? 'moins d’une minute' : d.minutes + ' min') + '. En ajouter un autre ?')) return;
+      await faire(true);
+    }
+    await rafraichir();
+  } finally { el.disabled = false; }
+};
+ACT['fid-suppr'] = async el => {
+  if (!await confirmer('Supprimer cette carte ? Le numéro et les tampons seront effacés.')) return;
+  const { error } = await db.from('fidelite_cartes').delete().eq('id', el.dataset.id);
+  if (error) throw error;
+  await aller('fidelite');
+};
+
 /* ---------------- badge d'arrivée ---------------- */
 const minutesDe = hm => { const [h, m] = hm.split(':').map(Number); return h * 60 + m; };
 const retardDe = (prevu, iso) => { if (!prevu) return null; const d = minutesDe(heureDe(iso)) - minutesDe(prevu); return d > 0 ? d : 0; };
@@ -1446,7 +1641,8 @@ V.dossier = async () => {
     db.from('nettoyages_valides').select('*, profils(nom)').eq('restaurant_id', r).gte('jour', d0).order('valide_le').limit(5000),
     db.from('taches_nettoyage').select('*').eq('restaurant_id', r),
     db.from('receptions').select('*, profils(nom)').eq('restaurant_id', r).gte('recu_le', debut).order('recu_le').limit(5000),
-    db.from('dlc_produits').select('*, profils(nom)').eq('restaurant_id', r).gte('date_ouverture', d0).order('date_ouverture').limit(5000)
+    db.from('dlc_produits').select('*, profils(nom)').eq('restaurant_id', r).gte('date_ouverture', d0).order('date_ouverture').limit(5000),
+    chargerOptions().then(() => ({ data: null }))
   ]);
   for (const x of rep) if (x.error) throw x.error;
   const [fr, re, ne, ta, rc, dl] = rep.map(x => x.data);
@@ -1454,19 +1650,23 @@ V.dossier = async () => {
   const T = {}; ta.forEach(t => { T[t.id] = t; });
   const horsNorme = re.filter(x => F[x.frigo_id] && !dansPlage(F[x.frigo_id], Number(x.temperature))).length;
   const nonConf = rc.filter(x => !x.conforme).length;
+  const garde = (k, l) => actif(k) || l.length; // désactivée mais avec des données : elle reste dans le dossier
   const tab = (tetes, lignes) => lignes.length ? '<div class="tabw"><table><tr>' + tetes.map(t => '<th>' + t + '</th>').join('') + '</tr>' + lignes.map(l => '<tr>' + l.map(c => '<td>' + c + '</td>').join('') + '</tr>').join('') + '</table></div>' : '<p class="sous2">Aucune donnée sur la période.</p>';
   let c = '<button class="btn noprint" data-a="imprimer">Imprimer / enregistrer en PDF</button><div class="dossier">';
-  c += '<p><b>Période :</b> du ' + dateFr(d0) + ' au ' + dateFr(J) + '<br><b>Relevés :</b> ' + re.length + ' (dont <span class="rouge-t">' + horsNorme + ' hors norme</span>) · <b>Nettoyages validés :</b> ' + ne.length +
-    ' · <b>Réceptions :</b> ' + rc.length + ' (dont ' + nonConf + ' non conformes) · <b>Étiquettes DLC :</b> ' + dl.length + '</p>';
-  c += '<h3>Relevés de température</h3>' + tab(['Date', 'Créneau', 'Équipement', 'Température', 'Attendu', 'Saisi par'],
+  c += '<p><b>Période :</b> du ' + dateFr(d0) + ' au ' + dateFr(J) + '<br>' + [
+    garde('temperatures', re) && '<b>Relevés :</b> ' + re.length + ' (dont <span class="rouge-t">' + horsNorme + ' hors norme</span>)',
+    garde('nettoyage', ne) && '<b>Nettoyages validés :</b> ' + ne.length,
+    garde('receptions', rc) && '<b>Réceptions :</b> ' + rc.length + ' (dont ' + nonConf + ' non conformes)',
+    garde('dlc', dl) && '<b>Étiquettes DLC :</b> ' + dl.length].filter(Boolean).join(' · ') + '</p>';
+  if (garde('temperatures', re)) c += '<h3>Relevés de température</h3>' + tab(['Date', 'Créneau', 'Équipement', 'Température', 'Attendu', 'Saisi par'],
     re.map(x => { const f = F[x.frigo_id], ok = f ? dansPlage(f, Number(x.temperature)) : true;
       return [dateFr(x.jour), esc(x.creneau || ''), esc(f ? f.nom : 'Équipement retiré'), '<span class="' + (ok ? '' : 'rouge-t') + '">' + esc(deg(x.temperature)) + (ok ? '' : ' ⚠') + '</span>', f ? esc(attendu(f)) : '', esc(nomDe(x))]; }));
-  c += '<h3>Nettoyages validés</h3>' + tab(['Date', 'Tâche', 'Zone', 'Validé par', 'Heure'],
+  if (garde('nettoyage', ne)) c += '<h3>Nettoyages validés</h3>' + tab(['Date', 'Tâche', 'Zone', 'Validé par', 'Heure'],
     ne.map(x => [dateFr(x.jour), esc(T[x.tache_id] ? T[x.tache_id].nom : 'Tâche retirée'), esc(T[x.tache_id] ? T[x.tache_id].zone : ''), esc(nomDe(x)), heureDe(x.valide_le)]));
-  c += '<h3>Réceptions de marchandise</h3>' + tab(['Date', 'Fournisseur', 'Température', 'Conformité', 'Remarque', 'Reçu par', 'Bon'],
+  if (garde('receptions', rc)) c += '<h3>Réceptions de marchandise</h3>' + tab(['Date', 'Fournisseur', 'Température', 'Conformité', 'Remarque', 'Reçu par', 'Bon'],
     rc.map(x => [dateHeure(x.recu_le), esc(x.fournisseur), x.temperature != null ? esc(deg(x.temperature)) : '', x.conforme ? 'Conforme' : '<span class="rouge-t">Non conforme</span>', esc(x.remarque || ''), esc(nomDe(x)),
       x.photo_bon ? '<button class="mini noprint" data-a="voir-photo" data-v="' + esc(x.photo_bon) + '">Voir le bon</button>' : '']));
-  c += '<h3>Étiquettes DLC</h3>' + tab(['Ouvert le', 'Produit', 'Type', 'DLC', 'Statut', 'Par'],
+  if (garde('dlc', dl)) c += '<h3>Étiquettes DLC</h3>' + tab(['Ouvert le', 'Produit', 'Type', 'DLC', 'Statut', 'Par'],
     dl.map(x => [dateFr(x.date_ouverture), esc(x.produit), esc(x.type_nom || ''), dateFr(x.dlc), x.termine ? 'Terminé / jeté' : (x.dlc < J ? '<span class="rouge-t">Périmé</span>' : 'En cours'), esc(nomDe(x))]));
   c += '</div>';
   return page(entete('Registre HACCP', resto().nom + ' · édité le ' + dateFr(J), { retour: true }), c);
@@ -1478,7 +1678,7 @@ ACT.fermer = () => fermer();
 ACT['conf-oui'] = () => repondre(true);
 ACT['conf-non'] = () => repondre(false);
 ACT['fermer-voile'] = async () => { if (S.confCb) return repondre(false); fermer(); if (S.etiq) { S.etiq = null; await aller('dlc'); } };
-ACT.aller = el => aller(el.dataset.v);
+ACT.aller = el => aller(el.dataset.v, el.dataset.s ? { s: el.dataset.s } : {});
 ACT.retour = () => { const r = RETOUR[S.vue]; return typeof r === 'function' ? r() : aller(r || 'accueil'); };
 ACT.rafraichir = () => rendre(false);
 ACT.changer = () => modal('<h2>Choisir un établissement</h2>' + S.restos.map(r =>
@@ -1529,7 +1729,190 @@ ACT.inscription = async el => {
   if (d.error) { await db.auth.signOut(); return stop('Erreur : ' + d.error.message); }
   await demarrer();
 };
-ACT.deco = async () => { await db.auth.signOut(); S.profil = null; S.restos = []; S.rid = null; ecranConnexion(); };
+// QR code (version 6, correction M, 106 octets maximum), sans bibliothèque
+function qrMatrice(texte) {
+  const d = Array.from(new TextEncoder().encode(texte)), N = 41;
+  if (d.length > 106) throw new Error('Adresse trop longue pour le QR code.');
+  const bits = [], met = (v, n) => { for (let i = n - 1; i >= 0; i--) bits.push(v >> i & 1); };
+  met(4, 4); met(d.length, 8); d.forEach(x => met(x, 8));
+  met(0, Math.min(4, 864 - bits.length)); while (bits.length % 8) bits.push(0);
+  const oct = []; for (let i = 0; i < bits.length; i += 8) oct.push(parseInt(bits.slice(i, i + 8).join(''), 2));
+  for (let k = 0; oct.length < 108; k++) oct.push(k % 2 ? 17 : 236);
+  const mul = (a, b) => { let z = 0; for (let i = 7; i >= 0; i--) { z = (z << 1) ^ ((z >>> 7) * 285); z ^= (b >>> i & 1) * a; } return z; };
+  const gen = Array(16).fill(0); gen[15] = 1;
+  for (let i = 0, r = 1; i < 16; i++, r = mul(r, 2)) for (let j = 0; j < 16; j++) { gen[j] = mul(gen[j], r); if (j < 15) gen[j] ^= gen[j + 1]; }
+  const blocs = [0, 1, 2, 3].map(b => oct.slice(b * 27, b * 27 + 27));
+  const ecs = blocs.map(b => { let r = Array(16).fill(0); for (const x of b) { const f = x ^ r.shift(); r.push(0); r = r.map((v, i) => v ^ mul(gen[i], f)); } return r; });
+  const suite = []; for (let i = 0; i < 27; i++) blocs.forEach(b => suite.push(b[i])); for (let i = 0; i < 16; i++) ecs.forEach(b => suite.push(b[i]));
+  const m = Array.from({ length: N }, () => Array(N).fill(0)), fixe = Array.from({ length: N }, () => Array(N).fill(false));
+  const pose = (x, y, v) => { if (x >= 0 && y >= 0 && x < N && y < N) { m[y][x] = v ? 1 : 0; fixe[y][x] = true; } };
+  for (let i = 0; i < N; i++) { pose(6, i, i % 2 === 0); pose(i, 6, i % 2 === 0); }
+  [[3, 3], [N - 4, 3], [3, N - 4]].forEach(([cx, cy]) => { for (let y = -4; y <= 4; y++) for (let x = -4; x <= 4; x++) { const q = Math.max(Math.abs(x), Math.abs(y)); pose(cx + x, cy + y, q !== 2 && q !== 4); } });
+  for (let y = -2; y <= 2; y++) for (let x = -2; x <= 2; x++) pose(34 + x, 34 + y, Math.max(Math.abs(x), Math.abs(y)) !== 1);
+  const format = 0x5412, f = i => format >> i & 1; // niveau M, masque 0
+  for (let i = 0; i <= 5; i++) pose(8, i, f(i));
+  pose(8, 7, f(6)); pose(8, 8, f(7)); pose(7, 8, f(8));
+  for (let i = 9; i < 15; i++) pose(14 - i, 8, f(i));
+  for (let i = 0; i < 8; i++) pose(N - 1 - i, 8, f(i));
+  for (let i = 8; i < 15; i++) pose(8, N - 15 + i, f(i));
+  pose(8, N - 8, 1);
+  let k = 0;
+  for (let droite = N - 1; droite >= 1; droite -= 2) {
+    if (droite === 6) droite = 5;
+    for (let v = 0; v < N; v++) for (let j = 0; j < 2; j++) {
+      const x = droite - j, y = ((droite + 1) & 2) === 0 ? N - 1 - v : v;
+      if (fixe[y][x]) continue;
+      const bit = k < suite.length * 8 ? suite[k >> 3] >> (7 - (k & 7)) & 1 : 0; k++;
+      m[y][x] = bit ^ ((x + y) % 2 === 0 ? 1 : 0);
+    }
+  }
+  return m;
+}
+/* ---------------- affiches avec QR code ---------------- */
+function affiche(lien, titre, bas, petit) {
+  const c = document.createElement('canvas'), g = c.getContext('2d'), m = qrMatrice(lien);
+  c.width = 1240; c.height = 1754;
+  const police = '-apple-system, Helvetica, Arial, sans-serif';
+  const texte = (t, y, taille, gras, coul) => { g.fillStyle = coul; do { g.font = gras + ' ' + taille + 'px ' + police; taille -= 4; } while (g.measureText(t).width > 1120 && taille > 20); g.fillText(t, 620, y); };
+  g.fillStyle = '#FFC400'; g.fillRect(0, 0, 1240, 1754); g.fillStyle = '#111'; g.fillRect(0, 0, 1240, 400); g.textAlign = 'center';
+  texte(resto().nom, 130, 64, '700', '#fff');
+  texte(titre, 290, 128, '800', '#FFC400');
+  g.fillStyle = '#fff'; g.fillRect(170, 480, 900, 900);
+  g.fillStyle = '#111'; const t = 18, o = 620 - 41 * t / 2, p = 930 - 41 * t / 2;
+  m.forEach((l, y) => l.forEach((v, x) => { if (v) g.fillRect(o + x * t, p + y * t, t, t); }));
+  texte(bas, 1500, 58, '800', '#111');
+  texte(petit, 1600, 34, '500', '#111');
+  modal('<h2>Affiche</h2><p>Reste appuyé sur l’image pour l’enregistrer dans tes photos, puis imprime-la.</p><img alt="Affiche avec QR code" src="' + c.toDataURL('image/png') + '"><button class="btn" style="margin-top:14px" data-a="fermer">Fermer</button>');
+}
+ACT['fid-affiche'] = () => affiche(lienFidelite(), 'Carte de fidélité', S.cache.fid.tampons + ' tampons = ' + S.cache.fid.cadeau, 'Scannez pour voir votre carte. Un tampon à chaque passage.');
+
+/* ---------------- roue des cadeaux ---------------- */
+const lienRoue = () => new URL('roue.html?r=' + S.rid, location.href).href;
+ACT['roue-affiche'] = () => affiche(lienRoue(), 'Tournez la roue !', 'Scannez et tentez de gagner un cadeau', 'Jeu gratuit, sans obligation d’achat. Conditions sur la page du jeu.');
+V.roue = async () => {
+  if (!estAdmin()) { S.vue = 'accueil'; S.p = {}; return V.accueil(); }
+  const compte = () => db.from('roue_parties').select('id', { count: 'exact', head: true }).eq('restaurant_id', S.rid);
+  const [q, l, n, w, z] = await Promise.all([
+    db.from('roues').select('*').eq('restaurant_id', S.rid).maybeSingle(),
+    db.from('roue_lots').select('*').eq('restaurant_id', S.rid).order('cree_le').order('id'),
+    compte(), compte().eq('gagnant', true), compte().not('remis_le', 'is', null)
+  ]);
+  for (const x of [q, l, n, w, z]) if (x.error) throw x.error;
+  const roue = q.data || {}, lots = l.data, tot = lots.reduce((a, x) => a + x.poids, 0);
+  S.cache.lots = lots; S.cache.roue = roue;
+  const etat = '<div class="carte"><b>' + (roue.active ? 'La roue est ouverte' : 'La roue est fermée') + '</b><p class="sous2">' +
+    (n.count || 0) + ' partie(s) · ' + (w.count || 0) + ' gagnant(s) · ' + (z.count || 0) + ' cadeau(x) remis</p>' +
+    '<div class="rang"><button class="mini" data-a="roue-active">' + (roue.active ? 'Fermer la roue' : 'Ouvrir la roue') + '</button></div></div>';
+  let c = '';
+  const rubs = [], rub = (k, ico, titre, sous) => { rubs.push([k, ico, titre, sous, c]); c = ''; };
+  c += '<p class="sous2">Ajoute les cadeaux, et une ou plusieurs cases « Perdu ». Il faut au moins deux cases.</p>';
+  c += lots.map(x => '<div class="carte ligne-edit"><button class="infos" data-a="modal-lot" data-id="' + x.id + '"><b>' + esc(x.nom) + '</b><div class="sous2">' +
+    (x.gagnant ? 'Cadeau' : 'Perdu') + ' · ' + num(100 * x.poids / tot) + ' % de chances · toucher pour modifier</div></button>' +
+    '<button class="retirer" data-a="retirer-lot" data-id="' + x.id + '">Retirer</button></div>').join('');
+  c += bouton('Ajouter une case', 'modal-lot', '', 'clair');
+  rub('lots', '🎡', 'Cases de la roue', nb(lots.length, 'case', 'cases'));
+  const on = k => !!roue['lien_' + k] && roue[k + '_actif'] !== false, soc = on('tiktok') || on('instagram');
+  c += '<div class="carte"><b>' + (on('avis') ? (soc ? 'Deux parties par numéro' : 'Une partie, avec l’avis Google') : (soc ? 'Une partie, avec l’abonnement' : 'Une partie, sans rien demander')) + '</b><p class="sous2">' +
+    (on('avis') && soc ? 'La première avec l’avis Google (le client peut passer), la deuxième avec l’abonnement.' : 'Active ce que tu veux : avis Google, TikTok, Instagram, ou plusieurs.') + '</p></div>';
+  c += Object.keys(PROPOSE).map(k => '<div class="carte"><b>' + PROPOSE[k][0] + '</b><div class="sous2">' + (roue['lien_' + k] ? 'Lien enregistré' : 'Aucun lien') + '</div><div class="rang">' + badge(on(k) ? 'Activé' : 'Désactivé', on(k) ? 'vert' : 'noir') +
+    '<button class="mini" data-a="propose" data-k="' + k + '">' + (on(k) ? 'Désactiver' : 'Activer') + '</button>' + (roue['lien_' + k] ? '<button class="mini" data-a="modal-lien" data-k="' + k + '">Modifier le lien</button>' : '') + '</div></div>').join('');
+  rub('propose', '👍', 'Avis et réseaux', Object.keys(PROPOSE).filter(on).map(k => PROPOSE[k][0]).join(', ') || 'Rien d’activé');
+  c += '<p class="sous2">Cette affiche marche seulement pour cet établissement.</p>' + bouton('Voir l’affiche à imprimer', 'roue-affiche') +
+    '<a class="btn clair" style="text-decoration:none" target="_blank" rel="noopener" href="' + esc(lienRoue()) + '">Ouvrir la page des clients</a>';
+  rub('qr', '🖨️', 'QR code', 'Affiche à imprimer');
+  rubs.push(['contacts', '📱', 'Numéros pour les offres', 'Clients qui ont accepté'], ['cadeaux', '🎁', 'Cadeaux à remettre', 'Vérifier un code']);
+  const ouverte = rubs.find(x => x[4] != null && x[0] === S.p.s);
+  return ouverte ? page(entete(ouverte[2], resto().nom, { retour: true }), ouverte[4]) : page(entete('Roue des cadeaux', resto().nom, { retour: true }), etat + cases('roue', rubs));
+};
+const PROPOSE = {
+  avis: ['Avis Google', 'https://g.page/r/…', 'Dans ta fiche Google Business, « Demander des avis » donne ce lien.'],
+  tiktok: ['TikTok', 'https://www.tiktok.com/@…', 'Le lien de ta page TikTok.'],
+  instagram: ['Instagram', 'https://www.instagram.com/…', 'Le lien de ta page Instagram.']
+};
+const majRoue = async champs => {
+  const { error } = await db.from('roues').upsert(Object.assign({ restaurant_id: S.rid, active: !!S.cache.roue.active }, champs));
+  if (error) throw error;
+  fermer(); await rafraichir();
+};
+ACT['roue-active'] = async () => {
+  const active = !S.cache.roue.active;
+  if (active && S.cache.lots.length < 2) return alerte('Pas encore prête', 'Ajoute au moins deux cases à la roue avant de l’ouvrir.');
+  await majRoue({ active });
+};
+ACT['modal-lien'] = el => {
+  const k = S.edit = el.dataset.k, p = PROPOSE[k];
+  modal('<h2>' + p[0] + '</h2>' + champ('li-l', 'Lien', 'type="url" autocapitalize="none" autocorrect="off" placeholder="' + p[1] + '" value="' + esc(S.cache.roue['lien_' + k] || '') + '"') + '<p class="sous2">' + p[2] + '</p>' + fin('enregistrer-lien', 'Enregistrer'));
+};
+ACT['enregistrer-lien'] = async () => {
+  const l = val('li-l').trim();
+  if (!/^https:\/\/\S+$/i.test(l)) return alerte('Lien invalide', 'Le lien doit commencer par https://');
+  await majRoue({ ['lien_' + S.edit]: l, [S.edit + '_actif']: true });
+};
+ACT.propose = async el => {
+  const k = el.dataset.k, r = S.cache.roue;
+  if (!r['lien_' + k]) return ACT['modal-lien'](el);
+  await majRoue({ [k + '_actif']: r[k + '_actif'] === false });
+};
+ACT['modal-lot'] = el => {
+  const x = el.dataset.id ? S.cache.lots.find(l => l.id === el.dataset.id) : null;
+  S.edit = x ? x.id : null;
+  modal('<h2>' + (x ? 'Modifier la case' : 'Ajouter une case') + '</h2>' + champ('lo-n', 'Nom affiché sur la roue', 'maxlength="24" placeholder="Boisson offerte" value="' + esc(x ? x.nom : '') + '"') +
+    '<label for="lo-g">Type</label><select id="lo-g"><option value="1">Cadeau</option><option value="0"' + (x && !x.gagnant ? ' selected' : '') + '>Perdu</option></select>' +
+    champ('lo-p', 'Chances', 'type="number" inputmode="numeric" min="1" max="1000" value="' + (x ? x.poids : 10) + '"') +
+    '<p class="sous2">Plus le nombre est grand, plus la case sort souvent. Si le total de toutes les cases fait 100, ce sont des pourcentages.</p>' + fin('enregistrer-lot', 'Enregistrer'));
+};
+ACT['enregistrer-lot'] = async () => {
+  const nom = val('lo-n').trim(), poids = Number(val('lo-p')), gagnant = val('lo-g') === '1';
+  if (!nom) return alerte('Nom manquant', 'Indique le nom de la case.');
+  if (!Number.isInteger(poids) || poids < 1 || poids > 1000) return alerte('Chances invalides', 'Mets un nombre entier entre 1 et 1000.');
+  const { error } = S.edit ? await db.from('roue_lots').update({ nom, poids, gagnant }).eq('id', S.edit) : await db.from('roue_lots').insert({ restaurant_id: S.rid, nom, poids, gagnant });
+  if (error) throw error;
+  fermer(); await rafraichir();
+};
+ACT['retirer-lot'] = async el => {
+  if (S.cache.roue.active && S.cache.lots.length <= 2) return alerte('Impossible', 'La roue ouverte doit garder au moins deux cases. Ferme-la d’abord.');
+  if (!await confirmer('Retirer cette case ? Les cadeaux déjà gagnés restent à remettre.')) return;
+  const { error } = await db.from('roue_lots').delete().eq('id', el.dataset.id);
+  if (error) throw error;
+  await rafraichir();
+};
+V.contacts = async () => {
+  if (!estAdmin()) { S.vue = 'accueil'; S.p = {}; return V.accueil(); }
+  const { data, error, count } = await db.from('roue_contacts').select('*', { count: 'exact' }).eq('restaurant_id', S.rid).order('accord_le', { ascending: false }).limit(1000);
+  if (error) throw error;
+  S.cache.contacts = data;
+  return page(entete('Numéros pour les offres', resto().nom, { retour: true }),
+    '<div class="carte"><b>' + (count == null ? data.length : count) + ' numéro(s)</b><p class="sous2">Ces clients ont accepté de recevoir tes offres par SMS. Si l’un d’eux ne veut plus, retire-le ici.</p></div>' +
+    (data.length ? bouton('Copier les numéros', 'copier-contacts') : '') +
+    data.map(x => '<div class="carte ligne-edit"><div><b>' + esc(telLisible(x.tel)) + '</b><div class="sous2">Accord donné le ' + dateHeure(x.accord_le) + '</div></div><button class="retirer" data-a="retirer-contact" data-id="' + x.id + '">Retirer</button></div>').join(''));
+};
+ACT['copier-contacts'] = async () => { await navigator.clipboard.writeText(S.cache.contacts.map(x => x.tel).join('\n')); alerte('Copié', S.cache.contacts.length + ' numéro(s) copié(s).'); };
+ACT['retirer-contact'] = retirerGen('roue_contacts', 'id', 'Retirer ce numéro ? Il ne recevra plus d’offres.');
+V.cadeaux = async p => {
+  let q = db.from('roue_parties').select('*').eq('restaurant_id', S.rid).eq('gagnant', true);
+  q = p.code ? q.eq('code', p.code) : q.is('remis_le', null);
+  const { data, error } = await q.order('joue_le', { ascending: false }).limit(50);
+  if (error) throw error;
+  const liste = data.map(x => '<div class="carte"><b>' + esc(x.lot) + '</b><div class="sous2">Code ' + esc(x.code) + ' · numéro finissant par ' + esc(x.tel_fin) + ' · gagné le ' + dateHeure(x.joue_le) + '</div><div class="rang">' +
+    (x.remis_le ? badge('Déjà remis le ' + dateHeure(x.remis_le), 'rouge') : '<button class="mini" data-a="remettre" data-id="' + x.id + '">Cadeau remis</button>') + '</div></div>').join('') ||
+    '<p class="vide">' + (p.code ? 'Aucun cadeau avec ce code.' : 'Aucun cadeau à remettre.') + '</p>';
+  return page(entete('Cadeaux de la roue', resto().nom, { retour: true }),
+    '<div class="carte">' + champ('ca-c', 'Code du client', 'maxlength="6" autocapitalize="characters" autocorrect="off" value="' + esc(p.code || '') + '"') +
+    '<button class="btn" style="margin:14px 0 0" data-a="chercher-code">Vérifier le code</button></div>' +
+    (p.code ? bouton('Voir tous les cadeaux à remettre', 'aller', 'data-v="cadeaux"', 'clair') : sect('À remettre')) + liste);
+};
+ACT['chercher-code'] = () => { const c = val('ca-c').trim().toUpperCase(); return c ? aller('cadeaux', { code: c }) : alerte('Code manquant', 'Tape le code affiché sur le téléphone du client.'); };
+ACT.remettre = async el => {
+  if (!await confirmer('Tu as bien donné ce cadeau au client ?')) return;
+  const { data, error } = await db.rpc('roue_remettre', { p_id: el.dataset.id });
+  if (error) throw error;
+  await rafraichir();
+  if (!data) alerte('Déjà remis', 'Ce cadeau a déjà été donné.');
+};
+
+ACT.deco = async () => {
+  // ce téléphone ne reçoit plus les rappels de ce compte
+  try { if (pushPossible()) { const reg = await navigator.serviceWorker.getRegistration(); const sub = reg && await reg.pushManager.getSubscription(); if (sub) await db.from('abonnements_push').delete().eq('endpoint', sub.endpoint); } } catch (e) { /* sans gravité */ }  await db.auth.signOut(); S.profil = null; S.restos = []; S.rid = null; ecranConnexion(); };
 
 document.addEventListener('click', async e => {
   const el = e.target.closest('[data-a]');
