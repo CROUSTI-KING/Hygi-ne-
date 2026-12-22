@@ -174,6 +174,7 @@ const modeVue = () => S.mode || 'super';
 const estSuper = () => vraiSuper() && modeVue() === 'super';
 const estAdmin = () => estSuper() || (vraiSuper() ? modeVue() === 'admin' : (!!resto() && resto().role === 'admin'));
 const JOURS = ['Lundi', 'Mardi', 'Mercredi', 'Jeudi', 'Vendredi', 'Samedi', 'Dimanche'];
+const freqTxt = t => t.frequence === 'hebdomadaire' && t.jour_semaine ? 'Chaque ' + JOURS[t.jour_semaine - 1].toLowerCase() : ({ quotidien: 'Chaque jour', hebdomadaire: 'Chaque semaine', mensuel: 'Chaque mois' }[t.frequence] || '');
 const numJour = j => (new Date(j + 'T12:00:00').getDay() + 6) % 7 + 1;
 const val = id => { const e = document.getElementById(id); return e ? e.value : ''; };
 const memo = (k, v) => { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch (e) { return null; } };
@@ -279,7 +280,8 @@ async function chargerJour() {
     const dern = ne.find(n => n.tache_id === t.id);
     const fait = !!dern && dern.jour === J;
     const fen = t.frequence === 'hebdomadaire' ? 7 : (t.frequence === 'mensuel' ? 30 : 0);
-    const due = fait || t.frequence === 'quotidien' || !dern || dern.jour <= ajouteJours(J, -fen);
+    const jourFixe = t.frequence === 'hebdomadaire' && t.jour_semaine; // ex. chaque dimanche
+    const due = fait || (jourFixe ? numJour(J) === t.jour_semaine : t.frequence === 'quotidien' || !dern || dern.jour <= ajouteJours(J, -fen));
     if (due) taches.push({ t, fait, dern: fait ? dern : null, maintenant: fait || !t.heure || passe(t.heure) });
   }
   taches.sort((a, b) => triTaches(a.t, b.t));
@@ -722,11 +724,10 @@ ACT['dlc-fin'] = async el => {
 /* ---------------- nettoyage ---------------- */
 V.nettoyage = async () => {
   const D = await chargerJour();
-  const FREQ = { quotidien: 'Chaque jour', hebdomadaire: 'Chaque semaine', mensuel: 'Chaque mois' };
   let corps = '';
   [0].forEach(() => {
     corps += D.taches.map((x, i) => {
-      const haut = '<b>' + (i + 1) + '. ' + esc(x.t.nom) + '</b><div class="sous2">' + (x.t.heure ? 'À ' + esc(x.t.heure) + ' · ' : '') + esc(x.t.zone ? x.t.zone + ' · ' : '') + esc(FREQ[x.t.frequence] || '') + '</div>' + (x.t.description ? '<div style="margin-top:6px">' + esc(x.t.description) + '</div>' : '');
+      const haut = '<b>' + (i + 1) + '. ' + esc(x.t.nom) + '</b><div class="sous2">' + (x.t.heure ? 'À ' + esc(x.t.heure) + ' · ' : '') + esc(x.t.zone ? x.t.zone + ' · ' : '') + esc(freqTxt(x.t)) + '</div>' + (x.t.description ? '<div style="margin-top:6px">' + esc(x.t.description) + '</div>' : '');
       if (x.fait) return '<div class="carte">' + haut + '<div class="rang">' + badge('Fait', 'vert') +
         '<span class="sous2">' + esc(nomDe(x.dern)) + ' à ' + heureDe(x.dern.valide_le) + '</span>' +
         (x.dern.photo && estAdmin() ? '<button class="mini" data-a="voir-photo" data-b="nettoyages" data-v="' + esc(x.dern.photo) + '">Photo</button>' : '') +
@@ -802,7 +803,6 @@ V.reglages = async () => {
   S.cache.frigos = fr;
   const prevus = {}; S.cache.plan = ho;
   ho.slice().sort((a, b) => a.jour_semaine - b.jour_semaine).forEach(h => { prevus[h.profil_id] = (prevus[h.profil_id] ? prevus[h.profil_id] + ', ' : '') + JOURS[h.jour_semaine - 1].slice(0, 3) + ' ' + h.heure; });
-  const FREQ = { quotidien: 'Chaque jour', hebdomadaire: 'Chaque semaine', mensuel: 'Chaque mois' };
   const ligne = (titre, sous, retirer, edit) => '<div class="carte ligne-edit"><' + (edit ? 'button' : 'div') + ' class="infos" ' + (edit || '') + '><b>' + esc(titre) + '</b>' +
     (sous ? '<div class="sous2">' + esc(sous) + '</div>' : '') + '</' + (edit ? 'button' : 'div') + '>' + (retirer || '') + '</div>';
   const ret = (act, id) => '<button class="retirer" data-a="' + act + '" data-id="' + id + '">Retirer</button>';
@@ -838,7 +838,7 @@ V.reglages = async () => {
   S.cache.taches = taTri;
   c += '<p class="sous2">Mets une heure à chaque tâche : elle ne compte comme « à faire » qu’à partir de cette heure-là. Les flèches règlent l’ordre dans lequel l’équipe voit les tâches.</p>';
   c += taTri.map((t, i) => ligne((i + 1) + '. ' + t.nom,
-    (t.heure ? 'À ' + t.heure : 'Sans heure') + ' · ' + (t.zone || '') + ' · ' + (FREQ[t.frequence] || '') + (t.description ? ' · ' + t.description : '') + ' · toucher pour modifier',
+    (t.heure ? 'À ' + t.heure : 'Sans heure') + ' · ' + (t.zone || '') + ' · ' + freqTxt(t) + (t.description ? ' · ' + t.description : '') + ' · toucher pour modifier',
     '<div class="fleches"><button data-a="ordre-tache" data-d="-1" data-id="' + t.id + '"' + (i ? '' : ' disabled') + ' aria-label="Monter">↑</button>' +
     '<button data-a="ordre-tache" data-d="1" data-id="' + t.id + '"' + (i < taTri.length - 1 ? '' : ' disabled') + ' aria-label="Descendre">↓</button></div>' + ret('retirer-tache', t.id),
     'data-a="modal-tache" data-id="' + t.id + '"')).join('');
@@ -977,6 +977,8 @@ ACT['modal-tache'] = el => {
     '<label for="mt-z">Zone (écris ce que tu veux)</label><input id="mt-z" list="zones" autocomplete="off" placeholder="Cuisine, Salle, Terrasse…" value="' + esc(t ? t.zone || '' : '') + '"><datalist id="zones"><option value="Cuisine"><option value="Salle"><option value="Toilette"><option value="Stockage"></datalist>' +
     '<label for="mt-d">Description (facultatif)</label><textarea id="mt-d" placeholder="Ce qu’il faut faire, étape par étape">' + esc(t ? t.description || '' : '') + '</textarea>' +
     '<label for="mt-f">Fréquence</label><select id="mt-f">' + opt('quotidien', 'Chaque jour') + opt('hebdomadaire', 'Chaque semaine') + opt('mensuel', 'Chaque mois') + '</select>' +
+    '<div id="mt-jz"' + (t && t.frequence === 'hebdomadaire' ? '' : ' style="display:none"') + '><label for="mt-j">Quel jour ?</label><select id="mt-j"><option value="">N’importe quel jour</option>' +
+    JOURS.map((j, i) => '<option value="' + (i + 1) + '"' + (t && t.jour_semaine === i + 1 ? ' selected' : '') + '>' + j + '</option>').join('') + '</select></div>' +
     fin('enregistrer-tache', t ? 'Enregistrer' : 'Ajouter'));
 };
 ACT['ordre-tache'] = async el => {
@@ -994,7 +996,7 @@ ACT['ordre-tache'] = async el => {
 };
 ACT['enregistrer-tache'] = async () => {
   const nom = val('mt-n').trim(); if (!nom) return alerte('Nom manquant', 'Indique la tâche.');
-  const corps = { nom, heure: val('mt-h') || null, zone: val('mt-z').trim() || 'Autre', description: val('mt-d').trim() || null, frequence: val('mt-f') };
+  const corps = { nom, heure: val('mt-h') || null, zone: val('mt-z').trim() || 'Autre', description: val('mt-d').trim() || null, frequence: val('mt-f'), jour_semaine: val('mt-f') === 'hebdomadaire' && val('mt-j') ? Number(val('mt-j')) : null };
   const res = S.edit ? await db.from('taches_nettoyage').update(corps).eq('id', S.edit).select('id')
                      : await db.from('taches_nettoyage').insert(Object.assign({ restaurant_id: S.rid, ordre: (S.cache.taches || []).length }, corps));
   if (res.error) throw res.error;
@@ -1923,6 +1925,7 @@ document.addEventListener('click', async e => {
   try { await f(el); } catch (err) { erreur(err); }
 });
 document.addEventListener('change', e => {
+  if (e.target.id === 'mt-f') document.getElementById('mt-jz').style.display = e.target.value === 'hebdomadaire' ? '' : 'none';
   if (e.target.classList && e.target.classList.contains('zone-prod')) {
     db.from('produits_fournisseur').update({ zone_id: e.target.value || null }).eq('id', e.target.dataset.id)
       .then(r => { if (r.error) throw r.error; return afficherProduits(S.edit); }).catch(erreur);
