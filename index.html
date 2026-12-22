@@ -771,22 +771,58 @@ ACT['enregistrer-dlc'] = async el => {
     const n = Math.min(20, Math.max(1, parseInt(val('dn'), 10) || 1));
     S.etiq = { produit, dlc, jour: jourStr(), heure: hhmm(new Date()), par: S.profil.nom, n };
     modal('<h2>Étiquette prête</h2>' + etiquetteHtml(S.etiq) +
-      '<button class="btn" style="margin-top:14px" data-a="imprimer-etiq">Imprimer ' + n + (n > 1 ? ' étiquettes' : ' étiquette') + '</button>' +
+      '<button class="btn" style="margin-top:14px" data-a="imprimer-etiq">Imprimer ' + n + (n > 1 ? ' étiquettes' : ' étiquette') + '</button>' + aideImpression() +
       '<button class="btn clair" data-a="fin-etiq">Terminé</button>');
   } finally { el.disabled = false; }
 };
 const etiquetteHtml = e => '<div class="etiq"><div class="etiq-nom">' + esc(e.produit) + '</div>' +
   '<div class="etiq-dlc">À consommer avant le<br><b>' + dateFr(e.dlc) + '</b></div>' +
   '<div class="etiq-bas">Préparé le ' + dateFr(e.jour) + (e.heure ? ' à ' + esc(e.heure) : '') + '<br>Par ' + esc(e.par) + '</div></div>';
+const aideImpression = () => window.navigator.standalone === true ? '<p class="sous2">Dans le menu qui s’ouvre, descends et touche « Imprimer ».</p>' : '';
 ACT.reimprimer = el => {
   const x = (S.cache.dlcs || []).find(d => d.id === el.dataset.id); if (!x) return;
   S.etiq = { produit: x.produit, dlc: x.dlc, jour: x.date_ouverture, heure: x.cree_le ? heureDe(x.cree_le) : '', par: nomDe(x) || S.profil.nom, n: 1 };
   modal('<h2>Réimprimer</h2>' + etiquetteHtml(S.etiq) + '<label for="dn2">Nombre d’étiquettes</label><input id="dn2" type="number" inputmode="numeric" min="1" max="20" value="1">' +
-    '<button class="btn" style="margin-top:14px" data-a="imprimer-etiq">Imprimer</button><button class="btn clair" data-a="fermer">Fermer</button>');
+    '<button class="btn" style="margin-top:14px" data-a="imprimer-etiq">Imprimer</button>' + aideImpression() + '<button class="btn clair" data-a="fermer">Fermer</button>');
 };
-ACT['imprimer-etiq'] = () => {
+/* Sur iPhone, l'application installée sur l'écran d'accueil n'ouvre pas la fenêtre d'impression :
+   on fabrique un PDF (une page de 62 x 42 mm par étiquette) et on ouvre le menu Partager, qui contient « Imprimer ». */
+function etiquettePdf(e) {
+  const c = document.createElement('canvas'), g = c.getContext('2d'), W = 992, H = 672;
+  c.width = W; c.height = H;
+  g.fillStyle = '#fff'; g.fillRect(0, 0, W, H); g.fillStyle = '#000'; g.textAlign = 'center';
+  g.strokeStyle = '#000'; g.lineWidth = 5; g.strokeRect(24, 24, W - 48, H - 48);
+  const police = '-apple-system, Helvetica, Arial, sans-serif';
+  const texte = (s, y, taille, gras) => { do { g.font = gras + ' ' + taille + 'px ' + police; taille -= 3; } while (g.measureText(s).width > W - 110 && taille > 18); g.fillText(s, W / 2, y); };
+  texte(e.produit, 155, 104, '800');
+  texte('À consommer avant le', 262, 56, '500');
+  texte(dateFr(e.dlc), 400, 132, '800');
+  texte('Préparé le ' + dateFr(e.jour) + (e.heure ? ' à ' + e.heure : ''), 510, 50, '500');
+  texte('Par ' + e.par, 584, 50, '500');
+  const jpg = atob(c.toDataURL('image/jpeg', 0.95).split(',')[1]), pos = [];
+  let s = '%PDF-1.4\n';
+  const objet = x => { pos.push(s.length); s += pos.length + ' 0 obj\n' + x + '\nendobj\n'; };
+  const lg = 175.75, ht = 119.06, dessin = 'q ' + lg + ' 0 0 ' + ht + ' 0 0 cm /E Do Q';
+  objet('<< /Type /Catalog /Pages 2 0 R >>');
+  objet('<< /Type /Pages /Count ' + e.n + ' /Kids [' + Array.from({ length: e.n }, (_, i) => (5 + i) + ' 0 R').join(' ') + '] >>');
+  objet('<< /Type /XObject /Subtype /Image /Width ' + W + ' /Height ' + H + ' /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ' + jpg.length + ' >>\nstream\n' + jpg + '\nendstream');
+  objet('<< /Length ' + dessin.length + ' >>\nstream\n' + dessin + '\nendstream');
+  for (let i = 0; i < e.n; i++) objet('<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ' + lg + ' ' + ht + '] /Resources << /XObject << /E 3 0 R >> >> /Contents 4 0 R >>');
+  const table = s.length;
+  s += 'xref\n0 ' + (pos.length + 1) + '\n0000000000 65535 f \n' + pos.map(p => String(p).padStart(10, '0') + ' 00000 n \n').join('') +
+    'trailer\n<< /Size ' + (pos.length + 1) + ' /Root 1 0 R >>\nstartxref\n' + table + '\n%%EOF';
+  return new File([Uint8Array.from(s, x => x.charCodeAt(0))], 'etiquette.pdf', { type: 'application/pdf' });
+}
+ACT['imprimer-etiq'] = async () => {
   const e = S.etiq; if (!e) return;
   if (document.getElementById('dn2')) e.n = Math.min(20, Math.max(1, parseInt(val('dn2'), 10) || 1));
+  if (window.navigator.standalone === true && navigator.canShare) {
+    const f = etiquettePdf(e);
+    if (navigator.canShare({ files: [f] })) {
+      try { await navigator.share({ files: [f] }); return; }
+      catch (x) { if (x.name === 'AbortError') return; }
+    }
+  }
   let st = document.getElementById('etiq-page');
   if (!st) { st = document.createElement('style'); st.id = 'etiq-page'; document.head.appendChild(st); }
   st.textContent = '@page { size: 62mm auto; margin: 2mm; }';
