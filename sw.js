@@ -16,3 +16,9 @@ self.addEventListener('notificationclick', e => {
     return self.clients.openWindow(url);
   }));
 });
+
+/* Toujours prendre la dernière version de la page (sinon le téléphone garde l'ancienne quelques minutes). */
+self.addEventListener('fetch', e => {
+  if (e.request.mode !== 'navigate' || e.request.method !== 'GET') return;
+  e.respondWith(fetch(e.request.url, { cache: 'no-cache', credentials: 'same-origin' }).then(r => r.redirected ? fetch(e.request) : r).catch(() => fetch(e.request)));
+});
