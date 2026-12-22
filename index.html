@@ -316,6 +316,7 @@ function ecranConnexion(msg) {
 function ecranInscription(msg) {
   $app.innerHTML = entete('Créer mon établissement', 'Ta demande sera validée avant l’ouverture du compte') +
     '<main class="contenu"><div class="carte">' +
+    '<label for="ins-pers">Ton prénom et ton nom</label><input id="ins-pers" autocomplete="name" maxlength="60">' +
     '<label for="ins-mail">Adresse mail</label><input id="ins-mail" type="email" autocomplete="username" autocapitalize="none" autocorrect="off">' +
     '<label for="ins-mdp">Mot de passe (6 caractères minimum)</label>' + champMdp('ins-mdp', 'new-password') +
     '<label for="ins-nom">Nom de l’établissement</label><input id="ins-nom" autocomplete="off">' +
@@ -1708,9 +1709,10 @@ ACT['ecran-inscription'] = () => ecranInscription();
 ACT.redemarrer = () => demarrer();
 ACT['ecran-connexion'] = () => ecranConnexion();
 ACT.inscription = async el => {
-  const mail = val('ins-mail').trim().toLowerCase(), mdp = val('ins-mdp'), nom = val('ins-nom').trim(), ville = val('ins-ville').trim();
+  const mail = val('ins-mail').trim().toLowerCase(), mdp = val('ins-mdp'), nom = val('ins-nom').trim(), ville = val('ins-ville').trim(), personne = val('ins-pers').trim();
   const msg = document.getElementById('msg');
   const stop = t => { msg.textContent = t; el.disabled = false; el.textContent = 'Envoyer ma demande'; };
+  if (!personne) return stop('Indique ton prénom et ton nom.');
   if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(mail)) return stop('Vérifie l’adresse mail.');
   if (mdp.length < 6) return stop('Mot de passe trop court : 6 caractères minimum.');
   if (!nom) return stop('Indique le nom de l’établissement.');
@@ -1727,7 +1729,7 @@ ACT.inscription = async el => {
   }
   const p = await db.from('profils').select('id').eq('id', (await db.auth.getSession()).data.session.user.id);
   if (!p.error && p.data && p.data.length) { await db.auth.signOut(); return stop('Cette adresse a déjà un compte. Connecte-toi avec « J’ai déjà un compte ».'); }
-  const d = await db.rpc('inscription_etablissement', { p_nom: nom, p_ville: ville });
+  const d = await db.rpc('inscription_etablissement', { p_nom: nom, p_ville: ville, p_personne: personne });
   if (d.error) { await db.auth.signOut(); return stop('Erreur : ' + d.error.message); }
   await demarrer();
 };
