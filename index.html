@@ -147,12 +147,16 @@ const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&':'&am
 const pad = n => String(n).padStart(2, '0');
 const jourStr = (d = new Date()) => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
 const hhmm = d => pad(d.getHours()) + ':' + pad(d.getMinutes());
-const DEBUT_JOURNEE = 8; // la journée de travail commence à 8 h : avant 8 h, ça compte encore pour la veille
-const jourService = () => jourStr(new Date(Date.now() - DEBUT_JOURNEE * 3600000));
-const ordreH = h => { const [a, b] = String(h).split(':').map(Number); return ((a * 60 + b) - DEBUT_JOURNEE * 60 + 1440) % 1440; };
+const enMin = h => { const [a, b] = String(h).split(':').map(Number); return a * 60 + b; };
+/* La journée suit les horaires du restaurant : ouvert de 9 h à 5 h, tout ce qui se passe avant 5 h du matin compte pour la veille.
+   On change de journée au milieu entre la fermeture et l'ouverture (même calcul dans Supabase : bascule_journee). Sans horaires : 8 h. */
+const calculBascule = (o, f) => { if (!o || !f) return 480; const a = enMin(o), b = enMin(f), m = (b + Math.floor(((a - b + 1440) % 1440) / 2)) % 1440; return m > a ? 0 : m; };
+const bascule = () => calculBascule(S.ouverture, S.fermeture);
+const jourService = () => { const d = new Date(); return ajouteJours(jourStr(d), d.getHours() * 60 + d.getMinutes() < bascule() ? -1 : 0); };
+const ordreH = h => (enMin(h) - bascule() + 1440) % 1440;
 const triH = (a, b) => ordreH(a) - ordreH(b);
 // ordre choisi par l'admin d'abord, sinon l'heure
-const triTaches = (a, b) => (a.ordre == null ? 1e6 : a.ordre) - (b.ordre == null ? 1e6 : b.ordre) || triH(a.heure || '08:00', b.heure || '08:00') || String(a.nom).localeCompare(String(b.nom));
+const triTaches = (a, b) => (a.ordre == null ? 1e6 : a.ordre) - (b.ordre == null ? 1e6 : b.ordre) || (a.heure ? ordreH(a.heure) : 0) - (b.heure ? ordreH(b.heure) : 0) || String(a.nom).localeCompare(String(b.nom));
 const ajouteJours = (j, n) => { const [y, m, d] = j.split('-').map(Number); return jourStr(new Date(y, m - 1, d + n)); };
 const dateFr = j => { const [y, m, d] = j.split('-').map(Number); return pad(d) + '/' + pad(m) + '/' + y; };
 const dateHeure = iso => { const d = new Date(iso); return pad(d.getDate()) + '/' + pad(d.getMonth() + 1) + ' à ' + hhmm(d); };
@@ -208,7 +212,10 @@ const RETOUR = { reglages: () => S.p.s ? aller('reglages') : aller('accueil'), r
 async function rendre(garder) {
   const y = garder ? window.scrollY : 0;
   if (!garder) $app.innerHTML = '<div class="charge">Chargement…</div>';
-  try { $app.innerHTML = await V[S.vue](S.p || {}); }
+  try {
+    if (S.rid && S.optRid !== S.rid) await chargerOptions(); // les horaires du restaurant décident de la journée en cours
+    $app.innerHTML = await V[S.vue](S.p || {});
+  }
   catch (e) {
     $app.innerHTML = entete('Erreur', '', { retour: true }) + '<main class="contenu"><div class="carte">' + esc((e && e.message) || e) +
       '</div>' + bouton('Réessayer', 'rafraichir') + '</main>';
@@ -225,12 +232,16 @@ const FONCTIONS = [['temperatures', '🌡️', 'Températures'], ['huile', '🍟
   ['notifs', '🔔', 'Rappels sur le téléphone'], ['annonce-badge', '✅', 'Message quand un employé arrive']];
 // affiché par défaut (on note ce qui est retiré), sauf les fonctions marquées « true » : à activer par l'administrateur
 async function chargerOptions() {
-  const { data, error } = await db.from('options_restaurant').select('masquees, actives, rappel_huile, huile_jours').eq('restaurant_id', S.rid).maybeSingle();
+  const rid = S.rid;
+  const { data, error } = await db.from('options_restaurant').select('masquees, actives, rappel_huile, huile_jours, ouverture, fermeture').eq('restaurant_id', S.rid).maybeSingle();
   if (error && !['PGRST205', '42P01'].includes(error.code)) throw error; // table pas encore créée : tout reste affiché
   S.masquees = (data && data.masquees) || [];
   S.actives = (data && data.actives) || [];
   S.rappelHuile = (data && data.rappel_huile) || '';
   S.huileJours = (data && data.huile_jours) || 0;
+  S.ouverture = (data && data.ouverture) || '';
+  S.fermeture = (data && data.fermeture) || '';
+  S.optRid = rid;
 }
 const enPlus = k => FONCTIONS.some(f => f[0] === k && f[3]);
 const actif = k => enPlus(k) ? (S.actives || []).includes(k) : !(S.masquees || []).includes(k);
@@ -251,7 +262,7 @@ ACT['option'] = async el => {
 /* ---------------- chargement des donnees du jour ---------------- */
 async function chargerJour() {
   const r = S.rid, J = jourService(), il31 = ajouteJours(J, -31);
-  const debut = new Date(); debut.setHours(0, 0, 0, 0);
+  const debut = new Date(J + 'T00:00:00'); debut.setMinutes(bascule());
   const rep = await Promise.all([
     db.from('frigos').select('*').eq('restaurant_id', r).eq('actif', true).order('nom'),
     db.from('heures_releve').select('*').eq('restaurant_id', r).order('heure'),
@@ -265,6 +276,7 @@ async function chargerJour() {
     chargerOptions().then(() => ({ data: null }))
   ]);
   for (const x of rep) if (x.error) throw x.error;
+  if (jourService() !== J) return chargerJour(); // horaires changés entre-temps
   const [fr, he, re, ta, ne, fj, fe, dl, rc] = rep.map(x => x.data);
   const avecT = actif('temperatures'), avecN = actif('nettoyage');
   const heures = he.map(h => String(h.heure).slice(0, 5)).sort(triH);
@@ -433,14 +445,14 @@ V.accueil = async () => {
   const total = D.ferme ? 0 : (D.tempDu ? D.fr.length : 0) + netDus.length;
   const fait = D.ferme ? 0 : (D.tempDu ? D.fr.length - D.aFaire.length : 0) + netDus.filter(x => x.fait).length;
   const pct = total ? Math.round(100 * fait / total) : 100;
-  const dlcAuj = D.dl.filter(x => x.dlc === D.J).length;
-  const dlcPer = D.dl.filter(x => x.dlc < D.J).length;
+  const dlcAuj = D.dl.filter(x => x.dlc === jourStr()).length;
+  const dlcPer = D.dl.filter(x => x.dlc < jourStr()).length;
   const netAFaire = netDus.filter(x => !x.fait).length;
   const netPlusTard = D.taches.filter(x => !x.maintenant).length;
   const toutFait = fait >= total;
   const titreJour = !toutFait ? fait + ' sur ' + total + ' faits pour le moment'
     : (D.prochain ? (total ? 'Tout est fait pour le moment' : 'Rien à faire pour le moment') : 'Tout est fait aujourd’hui');
-  const dateLongue = new Date().toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' });
+  const dateLongue = new Date(D.J + 'T12:00:00').toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' });
   const carte = (ico, titre, sous, bdg, v) =>
     '<button class="carte lien-carte" data-a="aller" data-v="' + v + '"><span class="ico">' + ico + '</span><span class="txt"><b>' + esc(titre) +
     '</b><span class="sous2">' + esc(sous) + '</span>' + (bdg || '') + '</span></button>';
@@ -483,7 +495,7 @@ V.accueil = async () => {
   corps += '<button class="btn" data-a="aller" data-v="dossier">Contrôle sanitaire : préparer le dossier</button>';
   corps += lienRappels();
   corps += '<p class="pied">Connecté : ' + esc(S.profil.nom) + ' · <button data-a="deco">Se déconnecter</button></p>';
-  return page(entete(resto().nom, 'Hygiène · ' + dateLongue, { droite }), corps);
+  return page(entete(resto().nom, 'Journée du ' + dateLongue, { droite }), corps);
 };
 
 /* ---------------- temperatures ---------------- */
@@ -982,6 +994,10 @@ V.reglages = async () => {
     c += sect('Rappels') + '<button class="carte" data-a="modal-rappel-huile"><b>' + (S.rappelHuile ? 'Test tous les jours à ' + esc(S.rappelHuile) : 'Aucun rappel') + '</b><div class="sous2">' + (S.huileJours ? 'Huile à changer tous les ' + S.huileJours + ' jours · ' : '') + 'toucher pour modifier</div></button>';
     rub('friteuses', '🍟', 'Friteuses', nb(q.data.length, 'friteuse', 'friteuses'));
   }
+  c += '<p class="sous2">Ces horaires séparent les journées : tout ce qui est fait avant la fermeture compte dans la même journée, même après minuit.</p>';
+  c += '<button class="carte" data-a="modal-horaires-resto"><b>' + (S.ouverture ? 'De ' + esc(S.ouverture) + ' à ' + esc(S.fermeture) : 'Horaires pas encore réglés') + '</b><div class="sous2">Toucher pour modifier</div></button>';
+  if (S.ouverture) c += '<p class="sous2">La journée change à ' + pad(Math.floor(bascule() / 60)) + ':' + pad(bascule() % 60) + ', entre la fermeture et l’ouverture.</p>';
+  rub('horaires', '🕘', 'Horaires d’ouverture', S.ouverture ? 'De ' + S.ouverture + ' à ' + S.fermeture : 'À régler');
   c += '<p class="sous2">Ces jours-là, rien n’est attendu et les rappels sont coupés. Fermé chaque semaine le :</p>';
   c += '<div class="chips">' + JOURS_SEMAINE.map(([n, nom]) => '<button class="chip' + (fj.some(x => x.jour === n) ? ' actif' : '') + '" data-a="jour-ferme" data-v="' + n + '">' + nom + '</button>').join('') + '</div>';
   c += '<h3>Fermetures exceptionnelles</h3>';
@@ -1115,6 +1131,16 @@ ACT['enregistrer-heure'] = async () => {
   const { error } = await db.from('heures_releve').insert({ restaurant_id: S.rid, heure: h });
   if (error) throw new Error(error.code === '23505' ? 'Cette heure existe déjà.' : error.message);
   fermer(); await rafraichir();
+};
+ACT['modal-horaires-resto'] = () => modal('<h2>Horaires d’ouverture</h2><label for="ho-o">Ouverture</label><input id="ho-o" type="time" value="' + esc(S.ouverture || '') + '">' +
+  '<label for="ho-f">Fermeture</label><input id="ho-f" type="time" value="' + esc(S.fermeture || '') + '">' +
+  '<p class="sous2">Exemple : ouverture 09:00, fermeture 05:00. À 3 h du matin, l’équipe est encore dans la journée de la veille.</p>' + fin('enregistrer-horaires-resto', 'Enregistrer'));
+ACT['enregistrer-horaires-resto'] = async () => {
+  const o = val('ho-o').slice(0, 5), f = val('ho-f').slice(0, 5);
+  if (!o || !f) return alerte('Horaire manquant', 'Mets l’heure d’ouverture et l’heure de fermeture.');
+  const { error } = await db.from('options_restaurant').upsert({ restaurant_id: S.rid, ouverture: o, fermeture: f });
+  if (error) throw error;
+  await chargerOptions(); fermer(); await rafraichir();
 };
 ACT['modal-fermeture'] = () => modal('<h2>Ajouter une fermeture</h2><label for="mf-d">Du</label><input id="mf-d" type="date" value="' + jourStr() + '">' +
   '<label for="mf-f">Au (inclus)</label><input id="mf-f" type="date" value="' + jourStr() + '">' + champ('mf-m', 'Motif (congés, travaux, férié…)') + fin('enregistrer-fermeture', 'Ajouter'));
@@ -1679,10 +1705,9 @@ ACT['fid-suppr'] = async el => {
 };
 
 /* ---------------- badge d'arrivée ---------------- */
-const minutesDe = hm => { const [h, m] = hm.split(':').map(Number); return h * 60 + m; };
-const retardDe = (prevu, iso) => { if (!prevu) return null; const d = minutesDe(heureDe(iso)) - minutesDe(prevu); return d > 0 ? d : 0; };
+const retardDe = (prevu, iso) => { if (!prevu) return null; const d = ordreH(heureDe(iso)) - ordreH(prevu); return d > 0 ? d : 0; };
 V.badge = async p => {
-  const r = S.rid, auj = jourStr(), J = (p && p.jour) || auj;
+  const r = S.rid, auj = jourService(), J = (p && p.jour) || auj;
   const rep = await Promise.all([
     db.from('planning_employes').select('*').eq('restaurant_id', r),
     db.from('planning_employes').select('*, restaurants(nom, ville)').eq('profil_id', S.profil.id),
@@ -1716,7 +1741,7 @@ V.badge = async p => {
   }
   return page(entete(estAdmin() ? 'Arrivées du personnel' : 'Badge d’arrivée', 'Heure, photo et emploi du temps', { retour: true }), c);
 };
-ACT['badge-jour'] = () => aller('badge', { jour: val('bj') || jourStr() });
+ACT['badge-jour'] = () => aller('badge', { jour: val('bj') || jourService() });
 V['badge-form'] = async () => page(entete('Je suis arrivé', 'Photo obligatoire', { retour: true }),
   '<div class="carte"><p class="sous2">Prends une photo de toi dans le restaurant. Elle est enregistrée avec l’heure et n’est visible que par le gérant.</p>' +
   '<label for="bp">Photo</label><input id="bp" type="file" accept="image/*" capture="user"><div class="sous2" id="bp-info"></div></div>' +
@@ -1726,14 +1751,14 @@ ACT['valider-badge'] = async el => {
   if (!f) return alerte('Photo manquante', 'Prends une photo avant de valider.');
   el.disabled = true; el.textContent = 'Enregistrement…';
   try {
-    const deja = await db.from('badgeages').select('id').eq('restaurant_id', S.rid).eq('jour', jourStr()).eq('profil_id', S.profil.id);
+    const deja = await db.from('badgeages').select('id').eq('restaurant_id', S.rid).eq('jour', jourService()).eq('profil_id', S.profil.id);
     if (deja.error) throw deja.error;
     if (deja.data.length) { await aller('badge'); return; }
     const blob = await compresser(f);
     const chemin = S.rid + '/' + S.profil.id + '-' + Date.now() + '.jpg';
     const up = await db.storage.from('badges').upload(chemin, blob, { contentType: 'image/jpeg' });
     if (up.error) throw up.error;
-    const { error } = await db.from('badgeages').insert({ restaurant_id: S.rid, profil_id: S.profil.id, jour: jourStr(), photo: chemin });
+    const { error } = await db.from('badgeages').insert({ restaurant_id: S.rid, profil_id: S.profil.id, jour: jourService(), photo: chemin });
     if (error) throw error;
     await aller('badge');
   } catch (e) { el.disabled = false; el.textContent = 'Valider mon arrivée'; throw e; }
