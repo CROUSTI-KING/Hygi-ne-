@@ -468,6 +468,8 @@ V.accueil = async () => {
         (r0.message_admin ? '<p>' + esc(r0.message_admin) + '</p>' : '') + '</div>';
     }
   }
+  const ms = await db.from('messages_equipe').select('*, profils(nom)').eq('restaurant_id', S.rid).gte('cree_le', new Date(Date.now() - 864e5).toISOString()).order('cree_le', { ascending: false }).limit(3);
+  if (!ms.error) corps += ms.data.map(m => '<div class="carte"><div class="sous2">💬 Message' + (nomDe(m) ? ' de ' + esc(nomDe(m)) : '') + ' · ' + dateHeure(m.cree_le) + '</div><p style="margin:6px 0 0;font-weight:700;white-space:pre-wrap;overflow-wrap:anywhere">' + esc(m.texte) + '</p></div>').join('');
   if (D.ferme) corps += '<div class="carte"><b>Fermé aujourd’hui</b><p class="sous2">Rien n’est attendu et les rappels sont coupés.</p></div>';
   if (!D.ferme && (actif('temperatures') || actif('nettoyage'))) corps += '<div class="carte"><div class="grand">' + (toutFait ? '✅ ' : '') + esc(titreJour) + '</div>' +
     (D.prochain ? '<div class="sous2" style="margin-top:6px">Prochaine tâche à ' + esc(D.prochain) + '</div>' : '') +
@@ -975,6 +977,12 @@ V.reglages = async () => {
     (m.profil_id !== S.profil.id && (m.role === 'employe' || estSuper())) ? ret('retirer-membre', m.profil_id) : '', 'data-a="modal-horaire" data-id="' + m.profil_id + '"')).join('');
   c += bouton('Ajouter une personne', 'modal-personne', '', 'clair');
   rub('equipe', '👥', 'Équipe', nb(eq.length, 'personne', 'personnes'));
+  const msgs = await db.from('messages_equipe').select('*, profils(nom)').eq('restaurant_id', r).order('cree_le', { ascending: false }).limit(20);
+  if (msgs.error) throw msgs.error;
+  c += '<p class="sous2">Ton message part en notification à tous les employés de ce restaurant. Il reste aussi affiché 24 heures sur leur page d’accueil.</p>';
+  c += '<label for="msg-t">Message</label><textarea id="msg-t" maxlength="300" placeholder="Exemple : réunion demain à 18 h."></textarea>' + bouton('Envoyer à toute l’équipe', 'envoyer-message');
+  c += sect('Messages envoyés') + (msgs.data.map(m => ligne(m.texte, dateHeure(m.cree_le) + (nomDe(m) ? ' · ' + nomDe(m) : ''), ret('retirer-message', m.id))).join('') || '<p class="vide">Aucun message pour le moment.</p>');
+  rub('message', '💬', 'Message', 'Écrire à toute l’équipe');
   if (actif('temperatures')) {
   c += fr.map(f => ligne(f.nom, 'Attendu : ' + attendu(f) + ' · toucher pour modifier', ret('retirer-frigo', f.id), 'data-a="modal-equip" data-id="' + f.id + '"')).join('');
   c += bouton('Ajouter un équipement', 'modal-equip', '', 'clair');
@@ -1075,6 +1083,21 @@ ACT['jour-ferme'] = async el => {
 const champ = (id, lib, extra = '') => '<label for="' + id + '">' + lib + '</label><input id="' + id + '" autocomplete="off" ' + extra + '>';
 const fin = (act, txt) => '<button class="btn" style="margin-top:20px" data-a="' + act + '">' + txt + '</button><button class="btn clair" data-a="fermer">Annuler</button>';
 
+ACT['envoyer-message'] = async el => {
+  if (!estAdmin()) return;
+  const texte = val('msg-t').trim();
+  if (!texte) return alerte('Message vide', 'Écris ton message avant de l’envoyer.');
+  const lieu = [resto().nom, resto().ville].filter(Boolean).join(' · ');
+  if (!await confirmer('Envoyer ce message à tous les employés de ' + lieu + ' ? « ' + texte + ' »')) return;
+  el.disabled = true;
+  try {
+    const { error } = await db.from('messages_equipe').insert({ restaurant_id: S.rid, auteur_id: S.profil.id, texte });
+    if (error) throw error;
+  } finally { el.disabled = false; }
+  await rafraichir();
+  alerte('Message envoyé', 'Les employés reçoivent la notification dans la minute. Ceux qui ne l’ont pas activée le verront en ouvrant l’application.');
+};
+ACT['retirer-message'] = retirerGen('messages_equipe', 'id', 'Retirer ce message ? Il disparaît de la page d’accueil des employés.');
 ACT['modal-personne'] = () => modal('<h2>Ajouter une personne</h2>' + champ('mp-n', 'Prénom ou nom') +
   champ('mp-e', 'Adresse mail', 'type="email" autocapitalize="none" autocorrect="off"') +
   champ('mp-m', 'Mot de passe (6 caractères minimum)', 'autocapitalize="none" autocorrect="off"') +
