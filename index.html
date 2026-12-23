@@ -2115,7 +2115,10 @@ document.addEventListener('change', e => {
   }
 });
 document.addEventListener('change', e => {
-  if (e.target.type === 'checkbox' && e.target.dataset.p) noterLocal(e.target.dataset.p, { coche: e.target.checked });
+  if (e.target.type === 'checkbox' && e.target.dataset.p) {
+    noterLocal(e.target.dataset.p, { coche: e.target.checked });
+    if (e.target.checked) ACT['pave-qte'](e.target); // on coche : le pavé de quantité s'ouvre tout seul
+  }
 });
 document.addEventListener('input', e => {
   const ck = e.target.dataset && e.target.dataset.ck ? document.getElementById(e.target.dataset.ck) : null;
