@@ -790,7 +790,13 @@ const etiquetteHtml = e => '<div class="etiq"><div class="etiq-nom">' + esc(e.pr
   '<div class="etiq-dlc">À consommer avant le<br><b>' + dateFr(e.dlc) + '</b></div>' +
   '<div class="etiq-bas">Préparé le ' + dateFr(e.jour) + (e.heure ? ' à ' + esc(e.heure) : '') + '<br>Par ' + esc(e.par) + '</div></div>';
 const impressionIphone = () => estIphone() && ecranAccueilIphone();
-const aideImpression = () => impressionIphone() ? '<p class="sous2">Dans le menu qui s’ouvre, descends et touche « Imprimer ».</p><button class="btn clair" data-a="etiq-image">Rien ne s’ouvre ?</button>' : '';
+// la fenêtre d'impression directe marche jusqu'à iOS 26 ; à partir d'iOS 27 elle ne s'ouvre pas dans l'application installée : on passe par Partager
+const parPartage = () => impressionIphone() && (memo('impr-partage') === '1' || Number((navigator.userAgent.match(/Version\/(\d+)/) || [])[1] || 0) >= 27);
+const aideImpression = () => !impressionIphone() ? '' : parPartage()
+  ? '<p class="sous2">Dans le menu qui s’ouvre, descends et touche « Imprimer ».</p><button class="btn clair" data-a="etiq-image">Rien ne s’ouvre ?</button>'
+  : '<button class="btn clair" data-a="etiq-partage">Rien ne s’ouvre ?</button>';
+// ce téléphone n'ouvre pas la fenêtre directe : on s'en souvient et on passe par Partager
+ACT['etiq-partage'] = () => { memo('impr-partage', '1'); return ACT['imprimer-etiq'](); };
 function etiquetteImage(raison) {
   const e = S.etiq; if (!e) return;
   if (!e.image) etiquettePdf(e);
@@ -804,7 +810,7 @@ ACT.reimprimer = el => {
   modal('<h2>Réimprimer</h2>' + etiquetteHtml(S.etiq) + '<label for="dn2">Nombre d’étiquettes</label><input id="dn2" type="number" inputmode="numeric" min="1" max="20" value="1">' +
     '<button class="btn" style="margin-top:14px" data-a="imprimer-etiq">Imprimer</button>' + aideImpression() + '<button class="btn clair" data-a="fermer">Fermer</button>');
 };
-/* Sur iPhone, l'application installée sur l'écran d'accueil n'ouvre pas la fenêtre d'impression :
+/* Sur les iPhone récents (iOS 27), l'application installée sur l'écran d'accueil n'ouvre pas la fenêtre d'impression :
    on fabrique un PDF (une page de 62 x 42 mm par étiquette) et on ouvre le menu Partager, qui contient « Imprimer ». */
 function etiquettePdf(e) {
   const c = document.createElement('canvas'), g = c.getContext('2d'), W = 992, H = 672;
@@ -836,7 +842,7 @@ function etiquettePdf(e) {
 ACT['imprimer-etiq'] = async () => {
   const e = S.etiq; if (!e) return;
   if (document.getElementById('dn2')) e.n = Math.min(20, Math.max(1, parseInt(val('dn2'), 10) || 1));
-  if (impressionIphone()) {
+  if (parPartage()) {
     let raison = 'partage absent';
     try {
       const f = etiquettePdf(e);
