@@ -344,7 +344,7 @@ async function abonnerPush() {
 // à chaque ouverture : si c'est déjà autorisé, on renouvelle l'abonnement sans rien demander
 function suivrePush() { if (pushPossible() && Notification.permission === 'granted') abonnerPush().catch(() => {}); }
 function carteNotifs() {
-  if (!actif('notifs') || !(actif('temperatures') || actif('badge'))) return '';
+  if (!actif('notifs') || !(actif('temperatures') || actif('badge') || actif('nettoyage'))) return '';
   if (memo('notif-plus-tard') && Date.now() - Number(memo('notif-plus-tard')) < 7 * 864e5) return '';
   const carte = (titre, txt, plus) => '<div class="carte"><b>🔔 ' + titre + '</b><p class="sous2">' + txt + '</p><div class="rang">' + (plus || '') + '<button class="mini" data-a="notif-plus-tard">Plus tard</button></div></div>';
   if (!pushPossible()) return estIphone() && !ecranAccueilIphone() ? carte('Recevoir les rappels', 'Ajoute d’abord l’application à l’écran d’accueil : bouton Partager, puis « Sur l’écran d’accueil ». Ouvre-la ensuite depuis la nouvelle icône.') : '';
@@ -352,7 +352,7 @@ function carteNotifs() {
   if (Notification.permission === 'denied') return carte('Rappels bloqués', estIphone() ? 'Les notifications sont refusées sur ce téléphone. Pour les réactiver : Réglages de l’iPhone, Notifications, Crousti King.' :
     (/SamsungBrowser/.test(navigator.userAgent) ? 'Le navigateur Samsung bloque les notifications. Le plus simple : ouvre l’application avec Chrome, connecte-toi et touche « Activer les notifications ».' :
       'Les notifications sont refusées sur ce téléphone. Dans Chrome, touche l’icône à gauche de l’adresse du site, puis Autorisations, Notifications, Autoriser. Vérifie aussi Paramètres du téléphone, Notifications, Chrome.'));
-  return carte('Recevoir les rappels', 'Un rappel aux heures de relevé, et un autre si tu oublies ton badge d’arrivée.', '<button class="mini" style="background:var(--j)" data-a="activer-notifs">Activer les notifications</button>');
+  return carte('Recevoir les rappels', 'Un rappel aux heures de relevé et de nettoyage, un à l’heure où tu commences, et un autre si tu oublies ton badge d’arrivée.', '<button class="mini" style="background:var(--j)" data-a="activer-notifs">Activer les notifications</button>');
 }
 ACT['activer-notifs'] = async el => {
   if (!pushPossible()) return;
@@ -368,7 +368,7 @@ ACT['activer-notifs'] = async el => {
   alerte('Notifications activées', 'Tu recevras les rappels sur ce téléphone.');
 };
 // retrouver la carte des rappels après avoir touché « Plus tard »
-const lienRappels = () => actif('notifs') && (actif('temperatures') || actif('badge')) && Date.now() - Number(memo('notif-plus-tard')) < 7 * 864e5 && pushPossible() && Notification.permission !== 'granted'
+const lienRappels = () => actif('notifs') && (actif('temperatures') || actif('badge') || actif('nettoyage')) && Date.now() - Number(memo('notif-plus-tard')) < 7 * 864e5 && pushPossible() && Notification.permission !== 'granted'
   ? bouton('🔔 Activer les rappels', 'notif-revoir', '', 'clair') : '';
 ACT['notif-revoir'] = async () => { memo('notif-plus-tard', '0'); await rafraichir(); scrollTo(0, 0); };
 ACT['notif-plus-tard'] = () => { memo('notif-plus-tard', String(Date.now())); return rafraichir(); };
@@ -421,7 +421,7 @@ async function demarrer(msg) {
   }
   suivrePush();
   if (rs && cadeau) return aller('cadeaux', { code: cadeau });
-  if (rs && ['temperatures', 'badge', 'huile'].includes(q.get('v'))) return aller(q.get('v'));
+  if (rs && ['temperatures', 'badge', 'huile', 'nettoyage'].includes(q.get('v'))) return aller(q.get('v'));
   await aller('accueil');
   if (cadeau) alerte('Autre établissement', 'Ce cadeau vient d’un établissement auquel tu n’as pas accès.');
 }
