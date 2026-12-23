@@ -222,7 +222,7 @@ const rafraichir = () => rendre(true);
 const FONCTIONS = [['temperatures', '🌡️', 'Températures'], ['huile', '🍟', 'Huile de friture', true], ['receptions', '📦', 'Réceptions'], ['dlc', '🏷️', 'Étiquettes DLC'],
   ['nettoyage', '✨', 'Nettoyage'], ['commande', '🛒', 'Passer la commande'], ['badge', '⏱️', 'Arrivées du personnel'],
   ['fidelite', '⭐', 'Carte de fidélité', true], ['roue', '🎁', 'Roue des cadeaux', true],
-  ['notifs', '🔔', 'Rappels sur le téléphone']];
+  ['notifs', '🔔', 'Rappels sur le téléphone'], ['annonce-badge', '✅', 'Message quand un employé arrive']];
 // affiché par défaut (on note ce qui est retiré), sauf les fonctions marquées « true » : à activer par l'administrateur
 async function chargerOptions() {
   const { data, error } = await db.from('options_restaurant').select('masquees, actives, rappel_huile, huile_jours').eq('restaurant_id', S.rid).maybeSingle();
@@ -466,7 +466,7 @@ V.accueil = async () => {
   if (vraiSuper()) corps += '<div class="carte"><div class="sous2">Ma vue dans ce restaurant</div><div class="choix">' +
     [['super', 'Super admin'], ['admin', 'Administrateur'], ['employe', 'Employé']].map(m => '<button class="chip' + (modeVue() === m[0] ? ' actif' : '') + '" data-a="mode" data-m="' + m[0] + '">' + m[1] + '</button>').join('') + '</div></div>';
   if (estSuper()) corps += '<button class="btn noir" data-a="aller" data-v="super">Espace super administrateur</button>';
-  if (FONCTIONS.some(f => f[0] !== 'notifs' && actif(f[0]))) corps += sect('Aujourd’hui');
+  if (FONCTIONS.some(f => !['notifs', 'annonce-badge'].includes(f[0]) && actif(f[0]))) corps += sect('Aujourd’hui');
   if (actif('temperatures')) corps += carte('🌡️', 'Températures',
     D.fr.length ? 'Relevé de ' + (D.creneau || 'la journée') + ' : ' + (D.fr.length - D.aFaire.length) + ' sur ' + D.fr.length : 'Aucun équipement configuré',
     D.fr.length ? (!D.tempDu ? badge('À faire à ' + D.creneau, 'noir') : (D.aFaire.length ? badge(D.aFaire.length + ' à faire') : badge('Tout est fait', 'vert'))) : '', 'temperatures');
