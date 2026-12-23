@@ -208,7 +208,7 @@ const sect = t => '<h3 class="sect">' + esc(t) + '</h3>';
 const bouton = (txt, act, extra = '', cl = '') => '<button class="btn ' + cl + '" data-a="' + act + '" ' + extra + '>' + esc(txt) + '</button>';
 
 /* ---------------- navigation ---------------- */
-const RETOUR = { reglages: () => S.p.s ? aller('reglages') : aller('accueil'), roue: () => S.p.s ? aller('roue') : aller('reglages'), contacts:'roue', fidelite: () => S.p.tel ? aller('fidelite') : aller('accueil'), clavier:'temperatures', 'reception-form':'receptions', 'dlc-form':'dlc', demande:'reglages', 'commande-zone':'commande', 'badge-form':'badge' };
+const RETOUR = { reglages: () => S.p.s ? aller('reglages') : aller('accueil'), roue: () => S.p.s ? aller('roue') : aller('reglages'), contacts:'roue', fidelite: () => S.p.tel ? aller('fidelite') : aller('accueil'), clavier:'temperatures', 'reception-form':'receptions', 'dlc-form':'dlc', demande:'reglages', 'commande-zone':'commande', 'nettoyage-jour':'nettoyage', 'badge-form':'badge' };
 async function rendre(garder) {
   const y = garder ? window.scrollY : 0;
   if (!garder) $app.innerHTML = '<div class="charge">Chargement…</div>';
@@ -897,7 +897,38 @@ V.nettoyage = async () => {
     }).join('');
   });
   if (!D.taches.length) corps = '<p class="vide">Aucune tâche prévue aujourd’hui.' + (estAdmin() ? ' Ajoute-en dans Réglages.' : '') + '</p>';
+  if (estAdmin()) corps = '<button class="btn clair" style="margin-bottom:14px" data-a="net-jour" data-j="' + ajouteJours(D.J, -1) + '">📷 Voir les nettoyages d’hier</button>' + corps;
   return page(entete('Nettoyage', 'Plan du jour', { retour: true }), corps);
+};
+// historique avec photos, réservé aux administrateurs (les photos sont gardées 30 jours)
+ACT['net-jour'] = el => aller('nettoyage-jour', { jour: el.dataset.j || val('nj') });
+V['nettoyage-jour'] = async p => {
+  if (!estAdmin()) { S.vue = 'nettoyage'; S.p = {}; return V.nettoyage(); }
+  const auj = jourService(), J = p.jour && p.jour <= auj ? p.jour : ajouteJours(auj, -1);
+  const [a, b] = await Promise.all([
+    db.from('nettoyages_valides').select('*, profils(nom)').eq('restaurant_id', S.rid).eq('jour', J).order('valide_le'),
+    db.from('taches_nettoyage').select('*').eq('restaurant_id', S.rid)
+  ]);
+  for (const x of [a, b]) if (x.error) throw x.error;
+  const T = Object.fromEntries(b.data.map(t => [t.id, t])), faits = a.data;
+  const chemins = faits.map(x => x.photo).filter(Boolean), url = {};
+  if (chemins.length) {
+    const s = await db.storage.from('nettoyages').createSignedUrls(chemins, 3600);
+    if (s.error) throw s.error;
+    s.data.forEach((x, i) => { if (x.signedUrl) url[chemins[i]] = x.signedUrl; });
+  }
+  const long = new Date(J + 'T12:00:00').toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' });
+  let c = '<div class="rang" style="margin:0 0 12px"><button class="mini" data-a="net-jour" data-j="' + ajouteJours(J, -1) + '">‹ Jour d’avant</button>' +
+    (J < auj ? '<button class="mini" data-a="net-jour" data-j="' + ajouteJours(J, 1) + '">Jour d’après ›</button>' : '') + '</div>' +
+    '<label for="nj">Choisir un jour</label><input id="nj" type="date" max="' + auj + '" value="' + J + '"><button class="btn clair" style="margin:12px 0" data-a="net-jour">Voir ce jour</button>';
+  c += sect(faits.length + (faits.length > 1 ? ' tâches validées' : ' tâche validée'));
+  c += faits.map(x => '<div class="carte"><b>' + esc((T[x.tache_id] || {}).nom || 'Tâche retirée') + '</b><div class="sous2">' + esc([nomDe(x), 'à ' + heureDe(x.valide_le)].filter(Boolean).join(' · ')) + '</div>' +
+    (url[x.photo] ? '<button style="display:block;width:100%;padding:0;border:0;background:none;margin-top:10px" data-a="voir-photo" data-b="nettoyages" data-v="' + esc(x.photo) + '"><img loading="lazy" style="width:100%;max-height:260px;object-fit:cover;border-radius:12px;display:block" src="' + esc(url[x.photo]) + '" alt="Photo du nettoyage"></button>'
+      : '<div class="sous2" style="margin-top:6px">' + (J < ajouteJours(auj, -30) ? 'Photo effacée après 30 jours' : 'Photo indisponible') + '</div>') + '</div>').join('') || '<p class="vide">Aucun nettoyage validé ce jour-là.</p>';
+  const ok = new Set(faits.map(x => x.tache_id));
+  const manque = J < auj ? b.data.filter(t => t.actif && !ok.has(t.id) && (t.frequence === 'quotidien' || (t.jour_semaine === numJour(J) && (t.frequence !== 'mensuel' || Number(J.slice(8)) <= 7)))).sort(triTaches) : [];
+  if (manque.length) c += sect('Pas validé') + '<div class="carte">' + manque.map(t => '<div style="padding:4px 0">' + esc((t.heure ? t.heure + ' · ' : '') + t.nom) + '</div>').join('') + '<p class="sous2" style="margin:8px 0 0">D’après les tâches actuelles du restaurant.</p></div>';
+  return page(entete('Nettoyages', long, { retour: true }), c);
 };
 ACT['valider-net'] = el => {
   S.netId = el.dataset.id;
