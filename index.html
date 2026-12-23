@@ -471,7 +471,7 @@ V.accueil = async () => {
     }
   }
   const ms = await db.from('messages_equipe').select('*, profils(nom)').eq('restaurant_id', S.rid).gte('cree_le', new Date(Date.now() - 864e5).toISOString()).order('cree_le', { ascending: false }).limit(3);
-  if (!ms.error) corps += ms.data.map(m => '<div class="carte"><div class="sous2">💬 Message' + (nomDe(m) ? ' de ' + esc(nomDe(m)) : '') + ' · ' + dateHeure(m.cree_le) + '</div><p style="margin:6px 0 0;font-weight:700;white-space:pre-wrap;overflow-wrap:anywhere">' + esc(m.texte) + '</p></div>').join('');
+  if (!ms.error) corps += ms.data.map(m => '<div class="carte"><div class="sous2">💬 Message' + (nomDe(m) ? ' de ' + esc(nomDe(m)) : '') + ' · ' + dateHeure(m.cree_le) + (m.destinataires ? (m.destinataires.includes(S.profil.id) ? ' · pour toi' : ' · pour certains employés') : '') + '</div><p style="margin:6px 0 0;font-weight:700;white-space:pre-wrap;overflow-wrap:anywhere">' + esc(m.texte) + '</p></div>').join('');
   if (D.ferme) corps += '<div class="carte"><b>Fermé aujourd’hui</b><p class="sous2">Rien n’est attendu et les rappels sont coupés.</p></div>';
   if (!D.ferme && (actif('temperatures') || actif('nettoyage'))) corps += '<div class="carte"><div class="grand">' + (toutFait ? '✅ ' : '') + esc(titreJour) + '</div>' +
     (D.prochain ? '<div class="sous2" style="margin-top:6px">Prochaine tâche à ' + esc(D.prochain) + '</div>' : '') +
@@ -1006,16 +1006,17 @@ V.reglages = async () => {
     '" aria-label="' + esc(f[2]) + '" data-a="option" data-k="' + f[0] + '"></button></div>').join('');
   rub('fonctions', '🎛️', 'Fonctions affichées', 'Choisir ce qui te sert');
   S.cache.noms = Object.fromEntries(eq.map(m => [m.profil_id, nomDe(m)]));
+  S.cache.employes = eq.filter(m => m.role === 'employe').map(m => ({ id: m.profil_id, nom: nomDe(m) || 'Sans nom' })).sort((a, b) => a.nom.localeCompare(b.nom, 'fr'));
   c += eq.map(m => ligne(nomDe(m) || 'Sans nom', (m.role === 'admin' ? 'Administrateur' : 'Employé') + ' · ' + (prevus[m.profil_id] ? prevus[m.profil_id] : 'pas d’emploi du temps') + ' · toucher pour modifier',
     (m.profil_id !== S.profil.id && (m.role === 'employe' || estSuper())) ? ret('retirer-membre', m.profil_id) : '', 'data-a="modal-horaire" data-id="' + m.profil_id + '"')).join('');
   c += bouton('Ajouter une personne', 'modal-personne', '', 'clair');
   rub('equipe', '👥', 'Équipe', nb(eq.length, 'personne', 'personnes'));
   const msgs = await db.from('messages_equipe').select('*, profils(nom)').eq('restaurant_id', r).order('cree_le', { ascending: false }).limit(20);
   if (msgs.error) throw msgs.error;
-  c += '<p class="sous2">Ton message part en notification à tous les employés de ce restaurant. Il reste aussi affiché 24 heures sur leur page d’accueil.</p>';
-  c += '<label for="msg-t">Message</label><textarea id="msg-t" maxlength="300" placeholder="Exemple : réunion demain à 18 h."></textarea>' + bouton('Envoyer à toute l’équipe', 'envoyer-message');
-  c += sect('Messages envoyés') + (msgs.data.map(m => ligne(m.texte, dateHeure(m.cree_le) + (nomDe(m) ? ' · ' + nomDe(m) : ''), ret('retirer-message', m.id))).join('') || '<p class="vide">Aucun message pour le moment.</p>');
-  rub('message', '💬', 'Message', 'Écrire à toute l’équipe');
+  c += '<p class="sous2">Ton message part en notification à toute l’équipe, ou seulement aux employés que tu choisis. Il reste aussi affiché 24 heures sur leur page d’accueil.</p>';
+  c += '<label for="msg-t">Message</label><textarea id="msg-t" maxlength="300" placeholder="Exemple : réunion demain à 18 h."></textarea>' + bouton('Envoyer à toute l’équipe', 'envoyer-message') + bouton('Choisir les employés', 'choisir-destinataires', '', 'clair');
+  c += sect('Messages envoyés') + (msgs.data.map(m => ligne(m.texte, dateHeure(m.cree_le) + (nomDe(m) ? ' · ' + nomDe(m) : '') + ' · pour ' + pourQui(m), ret('retirer-message', m.id))).join('') || '<p class="vide">Aucun message pour le moment.</p>');
+  rub('message', '💬', 'Message', 'Écrire à l’équipe ou à un employé');
   if (actif('temperatures')) {
   c += fr.map(f => ligne(f.nom, 'Attendu : ' + attendu(f) + ' · toucher pour modifier', ret('retirer-frigo', f.id), 'data-a="modal-equip" data-id="' + f.id + '"')).join('');
   c += bouton('Ajouter un équipement', 'modal-equip', '', 'clair');
@@ -1118,6 +1119,12 @@ ACT['jour-ferme'] = async el => {
 const champ = (id, lib, extra = '') => '<label for="' + id + '">' + lib + '</label><input id="' + id + '" autocomplete="off" ' + extra + '>';
 const fin = (act, txt) => '<button class="btn" style="margin-top:20px" data-a="' + act + '">' + txt + '</button><button class="btn clair" data-a="fermer">Annuler</button>';
 
+// destinataires vide = toute l'équipe ; sinon seulement les employés choisis (les autres ne voient pas le message)
+const pourQui = m => m.destinataires ? m.destinataires.map(id => (S.cache.noms || {})[id] || 'employé retiré').join(', ') : 'toute l’équipe';
+async function posterMessage(texte, destinataires) {
+  const { error } = await db.from('messages_equipe').insert({ restaurant_id: S.rid, auteur_id: S.profil.id, texte, destinataires });
+  if (error) throw error;
+}
 ACT['envoyer-message'] = async el => {
   if (!estAdmin()) return;
   const texte = val('msg-t').trim();
@@ -1125,12 +1132,29 @@ ACT['envoyer-message'] = async el => {
   const lieu = [resto().nom, resto().ville].filter(Boolean).join(' · ');
   if (!await confirmer('Envoyer ce message à tous les employés de ' + lieu + ' ? « ' + texte + ' »')) return;
   el.disabled = true;
-  try {
-    const { error } = await db.from('messages_equipe').insert({ restaurant_id: S.rid, auteur_id: S.profil.id, texte });
-    if (error) throw error;
-  } finally { el.disabled = false; }
+  try { await posterMessage(texte, null); } finally { el.disabled = false; }
   await rafraichir();
   alerte('Message envoyé', 'Les employés reçoivent la notification dans la minute. Ceux qui ne l’ont pas activée le verront en ouvrant l’application.');
+};
+ACT['choisir-destinataires'] = () => {
+  if (!estAdmin()) return;
+  const texte = val('msg-t').trim(), liste = S.cache.employes || [];
+  if (!texte) return alerte('Message vide', 'Écris ton message avant de choisir les employés.');
+  if (!liste.length) return alerte('Aucun employé', 'Ajoute d’abord des employés dans Équipe.');
+  S.msgTexte = texte;
+  modal('<h2>À qui l’envoyer ?</h2><p class="sous2" style="white-space:pre-wrap;overflow-wrap:anywhere">« ' + esc(texte) + ' »</p>' +
+    liste.map(m => '<label style="display:flex;align-items:center;gap:12px;padding:8px 0"><input type="checkbox" class="msg-d" value="' + m.id + '" style="width:22px;height:22px;flex:none">' + esc(m.nom) + '</label>').join('') +
+    fin('envoyer-message-choisis', 'Envoyer'));
+};
+ACT['envoyer-message-choisis'] = async el => {
+  if (!estAdmin()) return;
+  const ids = [...document.querySelectorAll('.msg-d:checked')].map(x => x.value);
+  if (!ids.length) { el.textContent = 'Coche au moins un employé'; setTimeout(() => { el.textContent = 'Envoyer'; }, 2000); return; }
+  const noms = ids.map(id => S.cache.noms[id] || 'Sans nom').join(', ');
+  el.disabled = true;
+  try { await posterMessage(S.msgTexte, ids); } finally { el.disabled = false; }
+  fermer(); await rafraichir();
+  alerte('Message envoyé', 'Envoyé à ' + noms + '. La notification arrive dans la minute. Sans notifications activées, le message s’affiche en ouvrant l’application.');
 };
 ACT['retirer-message'] = retirerGen('messages_equipe', 'id', 'Retirer ce message ? Il disparaît de la page d’accueil des employés.');
 ACT['modal-personne'] = () => modal('<h2>Ajouter une personne</h2>' + champ('mp-n', 'Prénom ou nom') +
