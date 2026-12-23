@@ -233,12 +233,14 @@ const FONCTIONS = [['temperatures', '🌡️', 'Températures'], ['huile', '🍟
 // affiché par défaut (on note ce qui est retiré), sauf les fonctions marquées « true » : à activer par l'administrateur
 async function chargerOptions() {
   const rid = S.rid;
-  const { data, error } = await db.from('options_restaurant').select('masquees, actives, rappel_huile, huile_jours, ouverture, fermeture').eq('restaurant_id', S.rid).maybeSingle();
+  const { data, error } = await db.from('options_restaurant').select('masquees, actives, rappel_huile, huile_jours, ouverture, fermeture, commande_heure, commande_jours').eq('restaurant_id', S.rid).maybeSingle();
   if (error && !['PGRST205', '42P01'].includes(error.code)) throw error; // table pas encore créée : tout reste affiché
   S.masquees = (data && data.masquees) || [];
   S.actives = (data && data.actives) || [];
   S.rappelHuile = (data && data.rappel_huile) || '';
   S.huileJours = (data && data.huile_jours) || 0;
+  S.cmdHeure = (data && data.commande_heure) || '';
+  S.cmdJours = (data && data.commande_jours) || [];
   S.ouverture = (data && data.ouverture) || '';
   S.fermeture = (data && data.fermeture) || '';
   S.optRid = rid;
@@ -433,7 +435,7 @@ async function demarrer(msg) {
   }
   suivrePush();
   if (rs && cadeau) return aller('cadeaux', { code: cadeau });
-  if (rs && ['temperatures', 'badge', 'huile', 'nettoyage'].includes(q.get('v'))) return aller(q.get('v'));
+  if (rs && ['temperatures', 'badge', 'huile', 'nettoyage', 'commande'].includes(q.get('v'))) return aller(q.get('v'));
   await aller('accueil');
   if (cadeau) alerte('Autre établissement', 'Ce cadeau vient d’un établissement auquel tu n’as pas accès.');
 }
@@ -1067,6 +1069,8 @@ V.reglages = async () => {
     '<span class="sous2">Aucune zone pour le moment.</span>') + '</div>';
   c += bouton('Ajouter une zone', 'modal-zone', '', 'clair');
   rub('zones', '📍', 'Zones de commande', nb(zo.length, 'zone', 'zones'));
+  c += '<button class="carte" data-a="modal-rappel-commande"><b>' + esc(rappelCmdTxt()) + '</b><div class="sous2">toucher pour modifier</div></button>';
+  rub('rappel-commande', '🔔', 'Rappel de commande', rappelCmdTxt());
   }
   if (actif('commande')) {
   c += fo.map(f => ligne(f.nom, pr.filter(p => p.fournisseur_id === f.id).length + ' produit(s) · toucher pour modifier', ret('retirer-four', f.id), 'data-a="modal-produits" data-id="' + f.id + '"')).join('');
@@ -1414,6 +1418,19 @@ ACT.mode = async el => {
   return aller('accueil');
 };
 /* ---------------- commande aux fournisseurs ---------------- */
+// rappel « commande à passer » envoyé aux employés, les jours (1 = lundi, 7 = dimanche) et à l'heure choisis
+const rappelCmdTxt = () => S.cmdHeure && S.cmdJours.length ? JOURS.filter((j, i) => S.cmdJours.includes(i + 1)).join(', ') + ' à ' + S.cmdHeure : 'Aucun rappel';
+ACT['modal-rappel-commande'] = () => modal('<h2>Rappel de commande</h2><p class="sous2">Ces jours-là, à cette heure, les employés reçoivent la notification « Commande à passer ». Sans jour coché, il n’y a pas de rappel.</p>' +
+  JOURS.map((j, i) => '<label style="display:flex;align-items:center;gap:12px;padding:8px 0"><input type="checkbox" class="rc-j" value="' + (i + 1) + '" style="width:22px;height:22px;flex:none"' + (S.cmdJours.includes(i + 1) ? ' checked' : '') + '>' + j + '</label>').join('') +
+  champ('rc-h', 'Heure', 'type="time" value="' + esc(S.cmdHeure || '12:00') + '"') + fin('enregistrer-rappel-commande', 'Enregistrer'));
+ACT['enregistrer-rappel-commande'] = async () => {
+  const jours = [...document.querySelectorAll('.rc-j:checked')].map(x => Number(x.value)), h = val('rc-h').slice(0, 5);
+  if (jours.length && !h) return alerte('Heure manquante', 'Choisis l’heure du rappel.');
+  const { error } = await db.from('options_restaurant').upsert({ restaurant_id: S.rid, commande_heure: jours.length ? h : null, commande_jours: jours }, { onConflict: 'restaurant_id' });
+  if (error) throw error;
+  await chargerOptions();
+  fermer(); await rafraichir();
+};
 // la commande en cours est partagée : tout le monde la voit et peut la modifier ; seul l'admin la marque « commandée »
 async function chargerCommande(r) {
   const rep = await Promise.all([
