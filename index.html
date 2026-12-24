@@ -222,7 +222,7 @@ async function rendre(garder) {
   }
   window.scrollTo(0, y);
 }
-const aller = (v, p) => { fermer(); S.vue = v; S.p = p || {}; return rendre(false); };
+const aller = (v, p) => { fermer(); camStop(); camPhoto = null; S.vue = v; S.p = p || {}; return rendre(false); };
 const rafraichir = () => rendre(true);
 
 /* ---------------- fonctions choisies par chaque etablissement ---------------- */
@@ -1837,19 +1837,56 @@ V.badge = async p => {
   return page(entete(estAdmin() ? 'Arrivées du personnel' : 'Badge d’arrivée', 'Heure, photo et emploi du temps', { retour: true }), c);
 };
 ACT['badge-jour'] = () => aller('badge', { jour: val('bj') || jourService() });
+/* Sur Android, ouvrir l'appareil photo du téléphone peut recharger la page et perdre la photo : la caméra s'ouvre donc dans l'application. */
+let camFlux = null, camPhoto = null;
+const camDirecte = () => !estIphone() && !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
+const CAM_DEBUT = '<button class="btn clair" data-a="cam-ouvrir">📷 Prendre la photo</button>';
+const CAM_FICHIER = '<label for="bp">Photo</label><input id="bp" type="file" accept="image/*" capture="user">';
+function camStop() { if (camFlux) camFlux.getTracks().forEach(t => t.stop()); camFlux = null; }
+ACT['cam-ouvrir'] = async el => {
+  el.disabled = true; camStop(); camPhoto = null;
+  let flux;
+  try { flux = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: 'user', width: { ideal: 800 }, height: { ideal: 600 } } }); }
+  catch (e) {
+    const z = document.getElementById('cam');
+    if (z) z.innerHTML = '<p class="sous2">' + (e.name === 'NotAllowedError' ? 'La caméra est refusée pour ce site. Dans Chrome, touche l’icône à gauche de l’adresse, puis Autorisations, Caméra, Autoriser. ' : 'La caméra ne s’ouvre pas ici. ') +
+      'Tu peux aussi essayer ci-dessous.</p>' + CAM_DEBUT + CAM_FICHIER;
+    return;
+  }
+  const z = document.getElementById('cam');
+  if (!z) { flux.getTracks().forEach(t => t.stop()); return; } // page quittée entre-temps
+  camFlux = flux;
+  z.innerHTML = '<video id="cam-v" autoplay playsinline muted style="width:100%;border-radius:14px;background:#000;transform:scaleX(-1)"></video><button class="btn" style="margin-top:12px" data-a="cam-prendre">📸 Photographier</button>';
+  const v = document.getElementById('cam-v');
+  v.srcObject = flux; await v.play().catch(() => {});
+};
+ACT['cam-prendre'] = async () => {
+  const v = document.getElementById('cam-v');
+  if (!v || !v.videoWidth) return alerte('Un instant', 'La caméra démarre. Réessaie dans une seconde.');
+  const k = Math.min(1, 1280 / Math.max(v.videoWidth, v.videoHeight)), c = document.createElement('canvas');
+  c.width = Math.round(v.videoWidth * k); c.height = Math.round(v.videoHeight * k);
+  c.getContext('2d').drawImage(v, 0, 0, c.width, c.height);
+  const blob = await new Promise(ok => c.toBlob(ok, 'image/jpeg', 0.7));
+  if (!blob) throw new Error('Photo illisible');
+  camStop(); camPhoto = blob;
+  document.getElementById('cam').innerHTML = '<img alt="Ta photo" src="' + c.toDataURL('image/jpeg', 0.7) + '" style="width:100%;border-radius:14px"><div class="sous2">Photo prise ✓ Touche « Valider mon arrivée ».</div><button class="mini" data-a="cam-ouvrir">Reprendre la photo</button>';
+};
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden && camFlux) { camStop(); const z = document.getElementById('cam'); if (z) z.innerHTML = CAM_DEBUT; }
+});
 V['badge-form'] = async () => page(entete('Je suis arrivé', 'Photo obligatoire', { retour: true }),
   '<div class="carte"><p class="sous2">Prends une photo de toi dans le restaurant. Elle est enregistrée avec l’heure et n’est visible que par le gérant.</p>' +
-  '<label for="bp">Photo</label><input id="bp" type="file" accept="image/*" capture="user"><div class="sous2" id="bp-info"></div></div>' +
+  (camDirecte() ? '<div id="cam">' + CAM_DEBUT + '</div>' : CAM_FICHIER) + '</div>' +
   '<button class="btn" data-a="valider-badge">Valider mon arrivée</button>');
 ACT['valider-badge'] = async el => {
-  const f = document.getElementById('bp').files[0];
+  const champ = document.getElementById('bp'), f = camPhoto || (champ && champ.files[0]);
   if (!f) return alerte('Photo manquante', 'Prends une photo avant de valider.');
   el.disabled = true; el.textContent = 'Enregistrement…';
   try {
     const deja = await db.from('badgeages').select('id').eq('restaurant_id', S.rid).eq('jour', jourService()).eq('profil_id', S.profil.id);
     if (deja.error) throw deja.error;
     if (deja.data.length) { await aller('badge'); return; }
-    const blob = await compresser(f);
+    const blob = f === camPhoto ? f : await compresser(f);
     const chemin = S.rid + '/' + S.profil.id + '-' + Date.now() + '.jpg';
     const up = await db.storage.from('badges').upload(chemin, blob, { contentType: 'image/jpeg' });
     if (up.error) throw up.error;
