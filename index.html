@@ -1800,6 +1800,7 @@ ACT['fid-suppr'] = async el => {
 };
 
 /* ---------------- badge d'arrivée ---------------- */
+const TOLERANCE = 15; // minutes de retard tolérées : jusque-là, l'employé est « à l'heure » (même délai dans l'alerte de retard, côté Supabase)
 const retardDe = (prevu, iso) => { if (!prevu) return null; const d = ordreH(heureDe(iso)) - ordreH(prevu); return d > 0 ? d : 0; };
 V.badge = async p => {
   const r = S.rid, auj = jourService(), J = (p && p.jour) || auj;
@@ -1814,7 +1815,7 @@ V.badge = async p => {
   const [plan, mon, moi, jour, equipe] = rep.map(x => x.data);
   const prevuLe = (pid, j) => { const h = plan.find(x => x.profil_id === pid && x.jour_semaine === numJour(j)); return h ? h.heure : null; };
   const mien = moi[0], prevuMoi = prevuLe(S.profil.id, auj);
-  const etat = (prevu, b) => b ? badge('Arrivé à ' + heureDe(b.badge_le), 'noir') + (prevu ? (retardDe(prevu, b.badge_le) > 0 ? badge('En retard de ' + retardDe(prevu, b.badge_le) + ' min', 'rouge') : badge('À l’heure', 'vert')) : '') : '';
+  const etat = (prevu, b) => b ? badge('Arrivé à ' + heureDe(b.badge_le), 'noir') + (prevu ? (retardDe(prevu, b.badge_le) > TOLERANCE ? badge('En retard de ' + retardDe(prevu, b.badge_le) + ' min', 'rouge') : badge('À l’heure', 'vert')) : '') : '';
   let c = '<div class="carte"><b>Mon arrivée aujourd’hui</b><div class="sous2">' + (prevuMoi ? 'Heure prévue : ' + esc(prevuMoi) : 'Pas prévu aujourd’hui ici') + '</div><div class="rang">' +
     (mien ? etat(prevuMoi, mien) : '<button class="btn" style="margin:0" data-a="aller" data-v="badge-form">Je suis arrivé</button>') + '</div></div>';
   c += '<p class="sous2">Ta photo et l’heure d’arrivée sont enregistrées. Seul le gérant peut les voir.</p>';
