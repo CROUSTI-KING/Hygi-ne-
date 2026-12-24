@@ -1815,10 +1815,10 @@ V.badge = async p => {
   const [plan, mon, moi, jour, equipe] = rep.map(x => x.data);
   const prevuLe = (pid, j) => { const h = plan.find(x => x.profil_id === pid && x.jour_semaine === numJour(j)); return h ? h.heure : null; };
   const mien = moi[0], prevuMoi = prevuLe(S.profil.id, auj);
-  const etat = (prevu, b) => b ? badge('Arrivé à ' + heureDe(b.badge_le), 'noir') + (prevu ? (retardDe(prevu, b.badge_le) > TOLERANCE ? badge('En retard de ' + retardDe(prevu, b.badge_le) + ' min', 'rouge') : badge('À l’heure', 'vert')) : '') : '';
+  const etat = (prevu, b) => b ? badge('Arrivé à ' + heureDe(b.badge_le), 'noir') + (prevu ? (retardDe(prevu, b.badge_le) > TOLERANCE ? badge('En retard de ' + retardDe(prevu, b.badge_le) + ' min', 'rouge') : badge('À l’heure', 'vert')) : '') + (b.corrige_le ? '<span class="sous2">Heure corrigée par un administrateur</span>' : '') : '';
   let c = '<div class="carte"><b>Mon arrivée aujourd’hui</b><div class="sous2">' + (prevuMoi ? 'Heure prévue : ' + esc(prevuMoi) : 'Pas prévu aujourd’hui ici') + '</div><div class="rang">' +
     (mien ? etat(prevuMoi, mien) : '<button class="btn" style="margin:0" data-a="aller" data-v="badge-form">Je suis arrivé</button>') + '</div></div>';
-  c += '<p class="sous2">Ta photo et l’heure d’arrivée sont enregistrées. Seul le gérant peut les voir.</p>';
+  c += '<p class="sous2">Ta photo et l’heure d’arrivée sont enregistrées. Seul le gérant peut les voir.' + (estAdmin() ? '' : ' Si tu as oublié de badger, contacte ton administrateur : il peut ajouter ou corriger ton heure.') + '</p>';
   const lieu = h => h.restaurants ? [h.restaurants.nom, h.restaurants.ville].filter(Boolean).join(' · ') : '';
   c += sect('Mon emploi du temps') + (mon.length ? JOURS.map((nomJ, i) => {
     const ceJour = mon.filter(h => h.jour_semaine === i + 1).sort((a, b) => String(a.heure).localeCompare(String(b.heure)));
@@ -1831,11 +1831,27 @@ V.badge = async p => {
     const lignes = equipe.map(m => {
       const b = par[m.profil_id], prevu = prevuLe(m.profil_id, J);
       return '<div class="carte"><b>' + esc(nomDe(m) || 'Sans nom') + '</b><div class="sous2">' + (prevu ? 'Heure prévue : ' + esc(prevu) : 'Repos ce jour') + '</div><div class="rang">' +
-        (b ? etat(prevu, b) + (b.photo ? '<button class="mini" data-a="voir-badge" data-v="' + esc(b.photo) + '">Voir la photo</button>' : '') : (prevu ? badge(J === auj ? 'Pas encore arrivé' : 'Absent', 'rouge') : '')) + '</div></div>';
+        (b ? etat(prevu, b) + (b.photo ? '<button class="mini" data-a="voir-badge" data-v="' + esc(b.photo) + '">Voir la photo</button>' : '') : (prevu ? badge(J === auj ? 'Pas encore arrivé' : 'Absent', 'rouge') : '')) +
+        '<button class="mini" data-a="modal-arrivee" data-id="' + esc(m.profil_id) + '" data-nom="' + esc(nomDe(m) || 'Sans nom') + '" data-h="' + esc(b ? heureDe(b.badge_le) : (prevu || '')) + '" data-deja="' + (b ? 1 : '') + '">' + (b ? 'Modifier l’heure' : 'Ajouter l’arrivée') + '</button></div></div>';
     }).join('');
     c += lignes || '<p class="vide">Aucune personne dans l’équipe.</p>';
   }
   return page(entete(estAdmin() ? 'Arrivées du personnel' : 'Badge d’arrivée', 'Heure, photo et emploi du temps', { retour: true }), c);
+};
+ACT['modal-arrivee'] = el => {
+  S.arrivee = { id: el.dataset.id, jour: (S.p && S.p.jour) || jourService() };
+  modal('<h2>' + (el.dataset.deja ? 'Modifier l’arrivée' : 'Ajouter l’arrivée') + '</h2><p class="sous2">' + esc(el.dataset.nom) + ' · ' + dateFr(S.arrivee.jour) + '</p>' +
+    champ('ar-h', 'Heure d’arrivée', 'type="time" value="' + esc(el.dataset.h) + '"') + fin('enregistrer-arrivee', 'Enregistrer'));
+};
+ACT['enregistrer-arrivee'] = async el => {
+  const h = val('ar-h').slice(0, 5);
+  if (!h) return;
+  el.disabled = true;
+  try {
+    const { error } = await db.rpc('corriger_arrivee', { p_restaurant: S.rid, p_profil: S.arrivee.id, p_jour: S.arrivee.jour, p_heure: h });
+    if (error) throw error;
+    fermer(); await rafraichir();
+  } finally { el.disabled = false; }
 };
 ACT['badge-jour'] = () => aller('badge', { jour: val('bj') || jourService() });
 /* Sur Android, ouvrir l'appareil photo du téléphone peut recharger la page et perdre la photo : la caméra s'ouvre donc dans l'application. */
