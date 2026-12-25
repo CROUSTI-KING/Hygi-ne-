@@ -1,0 +1,271 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex"><meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#111111">
+<link rel="icon" type="image/png" href="../icon-192.png">
+<title>Caméra de caisse, CROUSTI-KING Surveillance</title>
+<link rel="stylesheet" href="style.css">
+<style>
+.poste { display:grid; grid-template-columns:minmax(0,1.9fr) minmax(0,1fr); gap:18px; align-items:start; }
+#scene { position:relative; background:#111; border:2px solid var(--n); border-radius:18px; overflow:hidden; aspect-ratio:16/9; }
+#scene canvas, #scene svg { position:absolute; inset:0; width:100%; height:100%; display:block; }
+#scene.trace { cursor:crosshair; touch-action:none; border-color:var(--j); }
+#barre { height:16px; border-radius:10px; background:#e9e9e9; overflow:hidden; border:2px solid var(--n); margin:12px 0; }
+#barre i { display:block; height:100%; width:0; background:var(--j); }
+#msg { margin:14px 0; }
+#fichier { position:absolute; opacity:0; width:1px; height:1px; }
+#fichier:focus-visible + label { outline:3px solid var(--j); }
+#fichierL { margin:12px 0 0; }
+ol { padding-left:22px; display:grid; gap:12px; } ol .mini { margin-top:6px; }
+code { background:var(--l); padding:2px 6px; border-radius:6px; overflow-wrap:anywhere; }
+@media (max-width:820px) { .poste { grid-template-columns:minmax(0,1fr); } }
+</style>
+<script src="../config.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+</head>
+<body>
+<header class="haut"><div>
+  <div class="ligne"><span class="marque"><img src="../icon-192.png" alt=""><span>CROUSTI-KING Surveillance</span></span><span class="rec" id="etat" role="status">Arrêtée</span></div>
+  <h1 id="nom">Caméra de caisse</h1><p class="sous" id="ou"></p>
+</div></header>
+<main class="contenu">
+<div class="vide" id="refus" hidden><p>Ce lien n'est plus bon. Demande le nouveau lien au responsable.</p></div>
+<div class="poste" id="poste" hidden>
+ <div>
+ <div id="scene">
+  <svg id="guide" viewBox="0 0 960 540" preserveAspectRatio="xMidYMid slice" role="img" aria-label="Bon cadrage : la caméra voit la caisse, les mains et les hanches">
+   <rect width="960" height="540" fill="#fff"/><rect y="452" width="960" height="88" fill="#111"/>
+   <g stroke-linecap="round" stroke-linejoin="round" fill="none"><path d="M562 420V540M622 420V540" stroke="#3a3a3a" stroke-width="54"/><path d="M548 232Q592 208 640 232L632 420H554Z" fill="#111" stroke="#111" stroke-width="22"/><path d="M548 240L470 318L392 330M642 240L690 336L642 404" stroke="#333" stroke-width="30"/></g>
+   <circle cx="594" cy="150" r="42" fill="#e3b48f"/><path d="M548 142Q594 74 640 142Z" fill="#FFC400"/><circle cx="384" cy="331" r="17" fill="#e3b48f"/><circle cx="638" cy="408" r="17" fill="#e3b48f"/>
+   <rect y="440" width="470" height="100" fill="#FFC400"/><rect x="230" y="364" width="200" height="76" fill="#111"/><rect x="250" y="262" width="120" height="84" rx="4" fill="#111"/><rect x="258" y="270" width="104" height="66" fill="#fff"/><path d="M310 346V366" stroke="#111" stroke-width="14"/>
+   <g fill="none" stroke="#111" stroke-width="3" stroke-dasharray="12 9"><rect x="214" y="246" width="232" height="204"/><rect x="24" y="246" width="166" height="204"/></g>
+   <circle cx="638" cy="408" r="40" fill="none" stroke="#d32f2f" stroke-width="6"/>
+   <g font-family="Helvetica,Arial,sans-serif" font-size="25" font-weight="700" fill="#111"><text x="214" y="232">Caisse</text><text x="24" y="232">Client</text><text x="700" y="416">Main à la poche</text></g>
+  </svg><canvas id="vue" hidden></canvas></div>
+ <p id="msg" aria-live="polite">Place la caméra pour voir la caisse, les mains et les hanches, comme sur le dessin.</p>
+ </div>
+ <div>
+  <button class="btn" id="go">Démarrer la surveillance</button>
+  <input type="file" id="fichier" accept="video/*"><label class="btn clair" for="fichier" id="fichierL">Analyser une vidéo enregistrée</label>
+  <div id="barre" hidden><i></i></div>
+  <label id="camL" for="cam" hidden>Webcam</label><select id="cam" hidden></select>
+  <label>Zones sur l'image</label><div class="rang" style="margin:0"><button class="mini" id="zc" disabled>Tracer la caisse</button><button class="mini" id="zk" disabled>Tracer le client</button><button class="mini rouge" id="zx" hidden>Effacer</button></div>
+  <label for="sens">Sensibilité</label><select id="sens"><option value="faible">Faible, moins d'alertes</option><option value="normale">Normale</option><option value="forte">Forte, plus d'alertes</option></select>
+  <button class="mini" id="reg" style="margin-top:16px" hidden>Réglage de la caméra</button>
+ </div>
+</div>
+</main>
+<dialog id="fen"><h2>Relier la caméra à cet ordinateur</h2>
+ <p>À faire une seule fois, sur un ordinateur Windows branché au même réseau que la caméra.</p>
+ <ol><li>Télécharge go2rtc, le petit programme gratuit qui lit la caméra, puis ouvre le fichier zip et sors <code>go2rtc.exe</code> dans un dossier.<br><a class="mini jaune" href="https://github.com/AlexxIT/go2rtc/releases/latest/download/go2rtc_win64.zip">Télécharger go2rtc</a></li>
+ <li>Télécharge le réglage et mets-le dans le même dossier.<br><button class="mini jaune" id="yaml">Télécharger go2rtc.yaml</button></li>
+ <li>Double-clique sur <code>go2rtc.exe</code> et laisse sa fenêtre ouverte.</li>
+ <li>Tape le mot de passe de la caméra, celui de DMSS pour cet appareil. Il reste sur cet ordinateur.</li></ol>
+ <form id="fm"><label for="pw">Mot de passe de la caméra</label><input id="pw" type="password" autocomplete="off">
+ <label for="qual">Image</label><select id="qual"><option value="0">Nette</option><option value="1">Légère, si l'image saccade</option></select>
+ <p class="gris" style="margin-top:12px">Si Chrome demande l'accès au réseau local ou aux applications de cet appareil, accepte.</p>
+ <p class="erreur" id="err" role="alert"></p><button class="btn">Relier et démarrer</button><button type="button" class="btn clair" id="non">Annuler</button></form>
+</dialog>
+<script src="detect.js"></script>
+<script type="module">
+const $ = id => document.getElementById(id);
+const db = supabase.createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { persistSession: false, autoRefreshToken: false, storageKey: 'surv-poste' } });
+const LIB = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.5.0', MOD = 'https://storage.googleapis.com/mediapipe-models/', RELAIS = 'http://127.0.0.1:1984';
+const cle = location.hash.slice(1), CONF = 'surv-' + cle;
+const vue = $('vue'), g = vue.getContext('2d'), video = document.createElement('video'); video.muted = true; video.playsInline = true;
+const petit = document.createElement('canvas'), pg = petit.getContext('2d');
+const TICK = 125, AVANT = 5000, APRES = 4000, det = createDetector();
+let cam = null, zone = null, client = null, pose = null, main = null, toCPU = null, flux = null, pc = null, mode = null, tour = 0, stamp = 0, cadence = 100, lent = false;
+let anneau = [], attente = null, mains = [], occupe = false, trace = null, glisse = null, depart = null, dernier = { t: 0, at: 0 }, relance = false;
+let conf = {}; try { conf = JSON.parse(localStorage.getItem(CONF) || '{}'); } catch {}
+const retenir = o => { Object.assign(conf, o); try { localStorage.setItem(CONF, JSON.stringify(conf)); } catch {} };
+const dire = (t, mal) => { $('msg').textContent = t; $('msg').className = mal ? 'erreur' : ''; };
+const etat = (t, on) => { $('etat').textContent = t; $('etat').classList.toggle('on', !!on); };
+const signe = () => db.rpc('surv_poste_signe', { p_cle: cle, p_marche: mode === 'direct' }).then(r => { if (r.data === false) { arreter(); $('poste').hidden = true; $('refus').hidden = false; } }, () => {});
+setInterval(() => { if (mode === 'direct') signe(); envoyer(); }, 60000);
+addEventListener('hashchange', () => location.reload());
+
+// --- File d'attente : un extrait est gardé ici jusqu'à son envoi, même si internet coupe
+const base = new Promise((ok, no) => { const r = indexedDB.open('surv-envois', 1); r.onupgradeneeded = () => r.result.createObjectStore('envois', { keyPath: 'id' }); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
+base.catch(() => {});
+const tx = async (m, f) => { const b = await base; return new Promise((ok, no) => { const t = b.transaction('envois', m), r = f(t.objectStore('envois')); t.oncomplete = () => ok(r.result); t.onerror = t.onabort = () => no(t.error); }); };
+let envoi = null;
+function envoyer() { return envoi ??= (async () => {
+  for (const id of await tx('readonly', s => s.getAllKeys())) {
+    const x = await tx('readonly', s => s.get(id)), put = async (ext, b, type) => { const { error } = await db.storage.from('surveillance').upload(`${x.cle}/${id}.${ext}`, b, { contentType: type, cacheControl: '3600' }); if (error && !/exist|duplicate/i.test(error.message)) throw error; };
+    try {
+      await put('jpg', x.vignette, 'image/jpeg'); await put('bin', x.bin, 'application/octet-stream');
+      const { error } = await db.rpc('surv_poste_extrait', { p_cle: x.cle, p_id: id, p_genre: x.genre, p_pris_le: x.pris_le, p_position: x.position, p_fichier: x.fichier }); if (error) throw error;
+      await tx('readwrite', s => s.delete(id));
+    } catch (e) { console.error(e); if (/security|policy|unauthorized/i.test(e.message) && x.cle !== cle) await tx('readwrite', s => s.delete(id)); else return false; }
+  }
+  return true;
+})().catch(e => { console.error(e); return false; }).finally(() => { envoi = null; }); }
+let garde = Promise.resolve();
+function finir() {
+  if (!attente) return; const a = attente, f = mode === 'video'; attente = null;
+  garde = garde.then(async () => {
+    const bufs = await Promise.all(a.images.map(i => i.blob.arrayBuffer())), tete = new TextEncoder().encode(JSON.stringify(a.images.map((i, k) => [i.t, bufs[k].byteLength]))), n = new Uint8Array(4); new DataView(n.buffer).setUint32(0, tete.length);
+    await tx('readwrite', s => s.put({ id: crypto.randomUUID(), cle, genre: a.genre, pris_le: new Date(f ? Date.now() : a.t).toISOString(), position: f ? a.t : null, fichier: f ? a.fichier : null, vignette: a.image.blob, bin: new Blob([n, tete, ...bufs]) }));
+    if (!await envoyer() && !await envoyer()) dire('Internet ne répond pas. L\'extrait est gardé ici et partira tout seul.', true);
+  }).catch(e => { console.error(e); dire('Un extrait n\'a pas pu être gardé sur cet ordinateur.', true); });
+}
+
+// --- Détection
+async function charger() {
+  if (pose) return;
+  if (!document.createElement('canvas').getContext('webgl2')) throw Object.assign(new Error(), { name: 'NoGL' });
+  dire('Chargement de la détection.');
+  const { PoseLandmarker, HandLandmarker } = await import(LIB + '/vision_bundle.mjs');
+  const f = { wasmLoaderPath: LIB + '/wasm/vision_wasm_internal.js', wasmBinaryPath: LIB + '/wasm/vision_wasm_internal.wasm' };
+  main ??= await HandLandmarker.createFromOptions(f, { baseOptions: { modelAssetPath: MOD + 'hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task', delegate: 'CPU' }, runningMode: 'IMAGE', numHands: 1 });
+  const faire = delegate => PoseLandmarker.createFromOptions(f, { baseOptions: { modelAssetPath: MOD + 'pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task', delegate }, runningMode: 'VIDEO', numPoses: 3 });
+  try { pose = await faire('GPU'); toCPU = () => faire('CPU'); } catch { pose = await faire('CPU'); }
+}
+const coupe = document.createElement('canvas'), cg = coupe.getContext('2d'); coupe.width = coupe.height = 256;
+function estFermee(l) {
+  const d = (a, b) => Math.hypot(l[a].x - l[b].x, l[a].y - l[b].y), plis = [[8, 6], [12, 10], [16, 14], [20, 18]].filter(([bout, mil]) => d(bout, 0) < d(mil, 0) * 1.08).length;
+  return plis >= 3 || (plis >= 2 && d(4, 8) < d(0, 9) * .45);
+}
+function closed(W, E, torse) {
+  const w = video.videoWidth, h = video.videoHeight, s = Math.max(48, torse * h * .9), x = (W.x + (W.x - E.x) * .3) * w, y = (W.y + (W.y - E.y) * .3) * h;
+  cg.fillStyle = '#000'; cg.fillRect(0, 0, 256, 256); cg.drawImage(video, x - s / 2, y - s / 2, s, s, 0, 0, 256, 256);
+  const l = main.detect(coupe).landmarks[0]; return l ? estFermee(l) : null;
+}
+async function image(at) {
+  const W = video.videoWidth, H = video.videoHeight; if (!W) return;
+  if (vue.width !== W || vue.height !== H) { vue.width = W; vue.height = H; $('scene').style.aspectRatio = W + '/' + H; petit.width = Math.min(640, W); petit.height = Math.round(petit.width * H / W); }
+  stamp = Math.max(stamp + 1, Math.round(performance.now()));
+  const r = pose.detectForVideo(video, stamp), res = det.step(r.landmarks, at, W / H, { sens: $('sens').value, zone, client, closed }); r.close?.();
+  mains = res.hands; dessiner(); pg.drawImage(video, 0, 0, petit.width, petit.height);
+  const f = { t: at, blob: await new Promise(ok => petit.toBlob(ok, 'image/jpeg', .62)) };
+  if (attente) { attente.images.push(f); if (at - attente.t >= APRES) finir(); }
+  anneau.push(f); while (anneau.length && at - anneau[0].t > AVANT) anneau.shift();
+  if (res.alert && !attente) attente = { t: at, genre: res.alert, images: anneau.slice(), image: f, fichier: $('fichier').files[0]?.name || null }; else if (res.alert === 'poche') attente.genre = 'poche';
+}
+function dessiner() {
+  const W = vue.width, H = vue.height, u = W / 640; if (video.readyState > 1) g.drawImage(video, 0, 0, W, H);
+  for (const [z, n] of [[trace === 'caisse' && glisse || zone, 'Caisse'], [trace === 'client' && glisse || client, 'Client']]) if (z) { g.lineWidth = 3 * u; g.strokeStyle = '#FFC400'; g.setLineDash(n === 'Client' ? [8 * u, 6 * u] : []); g.strokeRect(z.x * W, z.y * H, z.w * W, z.h * H); g.setLineDash([]); g.font = `700 ${14 * u}px Helvetica,Arial,sans-serif`; const l = g.measureText(n).width + 12 * u, y = Math.max(0, z.y * H - 21 * u); g.fillStyle = '#FFC400'; g.fillRect(z.x * W - 1.5 * u, y, l, 21 * u); g.fillStyle = '#111'; g.fillText(n, z.x * W + 5 * u, y + 15 * u); }
+  for (const h of mains) { const a = h.pocket || h.held; g.beginPath(); g.arc(h.x * W, h.y * H, (a ? 20 : 8) * u, 0, 7); g.lineWidth = (a ? 5 : 2) * u; g.strokeStyle = a ? '#d32f2f' : '#fff'; g.stroke(); }
+}
+// Horloge dans un worker : les onglets cachés ralentissent les minuteries normales
+const horloge = new Worker(URL.createObjectURL(new Blob([`setInterval(()=>postMessage(0),${TICK})`])));
+horloge.onmessage = async () => {
+  if (mode !== 'direct' || occupe) return; occupe = true; const moi = tour, t0 = performance.now();
+  try {
+    if (video.currentTime !== dernier.t) dernier = { t: video.currentTime, at: t0 }; else if (t0 - dernier.at > 15000) { occupe = false; return reprendre(); }
+    await image(Date.now()); cadence = cadence * .9 + (performance.now() - t0) * .1;
+    if (moi === tour && cadence > 250 && toCPU) { const f = toCPU; toCPU = null; const q = await f(); pose.close(); pose = q; cadence = 100; }
+    else if (cadence > 450 && !lent) { lent = true; dire('Cet ordinateur est lent : des gestes rapides peuvent passer. Ferme les autres programmes.', true); }
+  } catch (e) { console.error(e); if (moi === tour) { arreter(); dire('L\'analyse s\'est arrêtée. Redémarre la surveillance.', true); } }
+  occupe = false;
+};
+async function reprendre() { if (relance) return; relance = true; arreter(true); etat('Image perdue, reconnexion'); while (relance) { if (await direct(true)) break; await new Promise(ok => setTimeout(ok, 15000)); } relance = false; }
+
+// --- Marche et arrêt
+function debut(m) { mode = m; tour++; cadence = 100; lent = false; anneau = []; attente = null; mains = []; dernier = { t: -1, at: performance.now() }; det.reset(); $('guide')?.remove(); vue.hidden = false; $('zc').disabled = $('zk').disabled = false; $('go').textContent = m === 'direct' ? 'Arrêter la surveillance' : 'Arrêter l\'analyse'; $('go').className = 'btn noir'; $('fichier').disabled = true; $('fichierL').hidden = true; }
+function arreter(garder) {
+  finir(); mode = null; tour++; flux?.getTracks().forEach(t => t.stop()); flux = null; pc?.close(); pc = null; video.pause(); video.srcObject = null;
+  $('go').textContent = 'Démarrer la surveillance'; $('go').className = 'btn'; $('fichier').disabled = false; $('fichierL').hidden = false; $('barre').hidden = true; etat('Arrêtée'); if (!garder) relance = false;
+}
+async function parWebcam() {
+  if (!navigator.mediaDevices?.getUserMedia) throw Object.assign(new Error(), { name: 'NotAllowedError' });
+  const id = conf.webcam, t = { width: { ideal: 1280 }, height: { ideal: 720 } }; let f;
+  try { f = await navigator.mediaDevices.getUserMedia({ video: id ? { deviceId: { exact: id }, ...t } : t }); } catch (e) { if (!id || e.name !== 'OverconstrainedError') throw e; f = await navigator.mediaDevices.getUserMedia({ video: t }); }
+  const l = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'videoinput'), ici = f.getVideoTracks()[0].getSettings().deviceId;
+  $('cam').replaceChildren(...l.map((c, i) => new Option(c.label || 'Webcam ' + (i + 1), c.deviceId, false, c.deviceId === ici))); $('cam').hidden = $('camL').hidden = l.length < 2; return f;
+}
+const local = (u, o = {}) => fetch(RELAIS + u, { ...o, targetAddressSpace: 'loopback', signal: AbortSignal.timeout(20000) });
+function adresse() {
+  const s = cam.source, u = encodeURIComponent(s.utilisateur || 'admin'), p = conf.mdp ? ':' + encodeURIComponent(conf.mdp) : '';
+  if (cam.type === 'dahua') return `rtsp://${u}${p}@${/:\d+$/.test(s.ip) ? s.ip : s.ip + ':554'}/cam/realmonitor?channel=${s.canal || 1}&subtype=${conf.qual || 0}`;
+  return s.utilisateur || p ? s.lien.replace('://', `://${u}${p}@`) : s.lien;
+}
+async function parRelais() {
+  try { const r = await local('/api/streams?' + new URLSearchParams({ name: cam.id, src: adresse() }), { method: 'PUT' }); if (!r.ok) throw new Error(await r.text()); } catch (e) { throw Object.assign(new Error(e.message), { name: 'Relais' }); }
+  pc?.close(); pc = new RTCPeerConnection(); const p = pc; p.addTransceiver('video', { direction: 'recvonly' });
+  const arrive = new Promise(ok => p.ontrack = e => ok(e.streams[0] || new MediaStream([e.track])));
+  await p.setLocalDescription(await p.createOffer());
+  await new Promise(ok => { if (p.iceGatheringState === 'complete') return ok(); p.onicegatheringstatechange = () => p.iceGatheringState === 'complete' && ok(); setTimeout(ok, 2000); });
+  const r = await local('/api/webrtc?src=' + cam.id, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ type: 'offer', sdp: p.localDescription.sdp }) });
+  if (!r.ok) { const t = await r.text(); throw Object.assign(new Error(t), { name: /codec/i.test(t) ? 'Codec' : /401|unauth|wrong user/i.test(t) ? 'Mdp' : 'Camera' }); }
+  await p.setRemoteDescription(await r.json()); return arrive;
+}
+async function direct(auto) {
+  $('go').disabled = !auto; $('err').textContent = '';
+  try {
+    flux = cam.type === 'webcam' ? await parWebcam() : await parRelais(); await charger();
+    video.removeAttribute('src'); video.srcObject = flux; video.play().catch(() => {});
+    await new Promise((ok, no) => { if (video.videoWidth) return ok(); video.onresize = () => video.videoWidth && ok(); setTimeout(() => no(Object.assign(new Error(), { name: cam.type === 'webcam' ? 'NotReadableError' : 'Codec' })), 15000); });
+    if (auto && !relance && auto !== 'ouverture') { arreter(); return true; } // arrêtée pendant la reconnexion
+    debut('direct'); etat('En marche', true); retenir({ auto: true }); signe(); fermer(); zones();
+    dire(zone ? 'La surveillance est en marche. Laisse cette page ouverte.' : 'Trace la zone de la caisse sur l\'image : sans elle, l\'argent gardé dans la main n\'est pas repéré.');
+    $('go').disabled = false; return true;
+  } catch (e) {
+    console.error(e); arreter(!!auto); const t = {
+      NotFoundError: 'Aucune webcam trouvée. Branche-la et réessaie.', NotAllowedError: 'La caméra n\'est pas autorisée. Clique sur l\'icône à gauche de l\'adresse, puis autorise-la.', NotReadableError: 'La webcam est déjà utilisée par un autre programme.',
+      NoGL: 'La détection a besoin de l\'accélération graphique. Active-la dans les réglages de Chrome.', Relais: 'go2rtc ne répond pas. Vérifie que sa fenêtre est ouverte et que Chrome a l\'autorisation, puis réessaie.', Mdp: 'La caméra refuse l\'identifiant ou le mot de passe.',
+      Camera: 'La caméra ne répond pas. Vérifie son adresse, son mot de passe et que l\'ordinateur est sur le même réseau.', Codec: 'La caméra répond, mais Chrome ne lit pas son image. Dans les réglages de la caméra, choisis la compression H.264.' }[e.name] || 'La surveillance n\'a pas pu démarrer. Recharge la page.';
+    dire(t, true); $('err').textContent = t; if (relance) etat('Reconnexion'); if (!auto && ['Relais', 'Mdp', 'Camera'].includes(e.name)) reglage();
+    $('go').disabled = false; return false;
+  }
+}
+$('go').onclick = () => { if (relance) { relance = false; retenir({ auto: false }); arreter(); signe(); return dire('Surveillance arrêtée.'); } if (mode) { const v = mode === 'video'; arreter(); if (!v) { retenir({ auto: false }); signe(); } dire(v ? 'Analyse arrêtée.' : 'Surveillance arrêtée.'); } else if (cam.type !== 'webcam' && !conf.relie) reglage(); else direct(); };
+$('cam').onchange = async () => { retenir({ webcam: $('cam').value }); if (mode === 'direct') { arreter(); await direct(); } };
+
+// --- Relier une Dahua ou un lien
+function reglage() { $('pw').value = conf.mdp || ''; $('qual').value = conf.qual || 0; $('qual').hidden = $('qual').previousElementSibling.hidden = cam.type !== 'dahua'; if (!$('fen').open) $('fen').showModal(); }
+const fermer = () => $('fen').open && $('fen').close();
+$('reg').onclick = () => { $('err').textContent = ''; reglage(); }; $('non').onclick = fermer;
+$('yaml').onclick = () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['api:\n  listen: "127.0.0.1:1984"\n  origin: "*"\nrtsp:\n  listen: ""\n'], { type: 'application/yaml' })); a.download = 'go2rtc.yaml'; a.click(); };
+$('fm').onsubmit = async e => { e.preventDefault(); const b = e.submitter; b.disabled = true; retenir({ mdp: $('pw').value, qual: +$('qual').value }); if (mode) arreter(); $('err').textContent = ''; b.textContent = 'Connexion'; if (await direct()) retenir({ relie: true }); b.disabled = false; b.textContent = 'Relier et démarrer'; };
+
+// --- Vidéo enregistrée
+$('fichier').onchange = async () => {
+  const f = $('fichier').files[0]; if (!f || mode) return; const url = URL.createObjectURL(f);
+  try {
+    $('go').disabled = true; await charger();
+    await new Promise((ok, no) => { video.onloadeddata = ok; video.onerror = () => no(Object.assign(new Error(), { name: 'Format' })); video.srcObject = null; video.src = url; video.load(); });
+    debut('video'); zones(); $('go').disabled = false; const moi = tour, D = video.duration; let n = 0;
+    $('barre').hidden = false; etat('Analyse', true); dire(zone ? 'Analyse en cours.' : 'Sans zone de caisse, seules les poches sont surveillées. Trace la zone, puis relance la vidéo.');
+    for (let t = 0; t < D && moi === tour; t += TICK / 1000) {
+      await new Promise(ok => { video.onseeked = ok; video.currentTime = t; if (t === 0 && !video.seeking) ok(); }); if (moi !== tour) break;
+      const a = attente; await image(Math.round(t * 1000)); if (attente && attente !== a) n++; $('barre').firstChild.style.width = 100 * t / D + '%'; await new Promise(ok => setTimeout(ok));
+    }
+    if (moi === tour) { arreter(); dire('Envoi des extraits.'); await garde; if ($('msg').className !== 'erreur') dire(n ? `Analyse finie : ${n} extrait${n > 1 ? 's' : ''} dans le récap du responsable.` : 'Analyse finie : rien à signaler.'); }
+  } catch (e) { console.error(e); arreter(); dire(e.name === 'Format' ? 'Cette vidéo ne se lit pas ici. Exporte-la en MP4 depuis DMSS.' : 'L\'analyse n\'a pas pu se faire. Recharge la page.', true); }
+  $('go').disabled = false; $('fichier').value = ''; URL.revokeObjectURL(url);
+};
+
+// --- Zones
+const zones = () => { $('zx').hidden = !zone && !client; };
+const regler = async () => { const { data, error } = await db.rpc('surv_poste_regler', { p_cle: cle, p_zones: { zone, client }, p_sens: $('sens').value }); if (error || !data) dire('Le réglage n\'est pas enregistré. Vérifie internet.', true); };
+const tracer = d => { trace = d; $('scene').classList.toggle('trace', !!d); $('zc').textContent = d === 'caisse' ? 'Annuler' : 'Tracer la caisse'; $('zk').textContent = d === 'client' ? 'Annuler' : 'Tracer le client'; };
+$('zc').onclick = () => { tracer(trace === 'caisse' ? null : 'caisse'); if (trace) dire('Glisse sur l\'image pour entourer le tiroir et l\'endroit où passe l\'argent.'); };
+$('zk').onclick = () => { tracer(trace === 'client' ? null : 'client'); if (trace) dire('Glisse sur l\'image pour entourer l\'endroit où l\'employé rend la monnaie.'); };
+$('zx').onclick = () => { zone = client = null; zones(); dessiner(); dire('Zones effacées.'); regler(); };
+$('sens').onchange = regler;
+const ici = e => { const r = vue.getBoundingClientRect(), c = v => Math.max(0, Math.min(1, v)); return { x: c((e.clientX - r.left) / r.width), y: c((e.clientY - r.top) / r.height) }; };
+$('scene').onpointerdown = e => { if (trace) { depart = ici(e); $('scene').setPointerCapture(e.pointerId); } };
+$('scene').onpointermove = e => { if (!depart) return; const p = ici(e); glisse = { x: Math.min(p.x, depart.x), y: Math.min(p.y, depart.y), w: Math.abs(p.x - depart.x), h: Math.abs(p.y - depart.y) }; dessiner(); };
+$('scene').onpointerup = () => {
+  if (!depart) return; depart = null;
+  if (glisse && glisse.w > .03 && glisse.h > .03) { const k = trace === 'client', z = Object.fromEntries(Object.entries(glisse).map(([a, v]) => [a, +v.toFixed(4)])); if (k) client = z; else zone = z; tracer(null); zones(); dire(k ? 'Zone client enregistrée.' : client ? 'Zone de la caisse enregistrée.' : 'Zone de la caisse enregistrée. Trace aussi le client, sinon chaque rendu de monnaie peut être signalé.'); regler(); }
+  glisse = null; dessiner();
+};
+$('scene').onpointercancel = () => { depart = glisse = null; };
+
+// --- Ouverture
+(async function ouvrir() {
+  const r = /^[0-9a-f-]{36}$/.test(cle) ? await db.rpc('surv_poste', { p_cle: cle }) : { data: null };
+  if (r.error) { dire(''); $('refus').hidden = false; $('refus').firstChild.textContent = 'Internet ne répond pas. Nouvel essai dans quelques secondes.'; return setTimeout(() => location.reload(), 15000); }
+  if (!r.data) { $('refus').hidden = false; return; }
+  cam = r.data; zone = cam.zones.zone || null; client = cam.zones.client || null; $('sens').value = cam.sensibilite; $('nom').textContent = cam.nom; $('ou').textContent = cam.restaurant + ', ' + cam.ville; $('reg').hidden = cam.type === 'webcam'; $('poste').hidden = false; envoyer();
+  if (conf.auto && !await direct('ouverture')) reprendre(); // la page a été rechargée pendant la surveillance
+})();
+</script>
+</body>
+</html>
