@@ -795,7 +795,7 @@ V.receptions = async () => {
 };
 /* produits reçus : [{ nom, t }], la température reste facultative */
 const listeRecus = () => S.recus.map((x, i) => '<div class="carte" style="padding:12px 14px;margin-bottom:10px"><div class="ligne-edit"><b style="font-size:18px;overflow-wrap:anywhere">' + esc(x.nom) + '</b><button class="retirer" data-a="rec-retirer" data-i="' + i + '" aria-label="Retirer ' + esc(x.nom) + '">Retirer</button></div>' +
-  '<div class="rang" style="flex-wrap:nowrap;margin-top:6px"><button class="mini" data-a="rec-signe" data-i="' + i + '" aria-label="Plus ou moins">+/−</button><input class="rec-t" data-i="' + i + '" inputmode="decimal" autocomplete="off" aria-label="Température de ' + esc(x.nom) + '" placeholder="Température" value="' + esc(x.t) + '" style="padding:10px 12px"><b style="font-size:18px">°C</b></div></div>').join('') || '<p class="sous2">Aucun produit choisi.</p>';
+  '<div class="rang" style="flex-wrap:nowrap;margin-top:6px"><button class="mini" style="flex:none;white-space:nowrap" data-a="rec-signe" data-i="' + i + '" aria-label="Plus ou moins">+/−</button><input class="rec-t" data-i="' + i + '" inputmode="decimal" autocomplete="off" aria-label="Température de ' + esc(x.nom) + '" placeholder="Température" value="' + esc(x.t) + '" style="padding:10px 12px"><b style="font-size:18px">°C</b></div></div>').join('') || '<p class="sous2">Aucun produit choisi.</p>';
 const lireRecus = () => document.querySelectorAll('.rec-t').forEach(e => { if (S.recus[e.dataset.i]) S.recus[e.dataset.i].t = e.value.trim(); });
 const montrerRecus = () => { document.getElementById('rec-liste').innerHTML = listeRecus(); };
 ACT['rec-retirer'] = el => { lireRecus(); S.recus.splice(Number(el.dataset.i), 1); montrerRecus(); };
