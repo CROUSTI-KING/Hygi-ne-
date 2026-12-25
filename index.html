@@ -460,7 +460,7 @@ async function noterBienvenue() {
   await db.auth.updateUser({ data: { bienvenue: true } }).catch(() => {});
 }
 const prenom = () => String(S.profil.nom || '').trim().split(/\s+/)[0];
-const AIDE = { temperatures: 'Noter la température de chaque frigo aux heures prévues.', huile: 'Contrôler l’huile des friteuses.', receptions: 'Prendre en photo le bon à chaque livraison.', dlc: 'Créer les étiquettes de date des produits ouverts.',
+const AIDE = { temperatures: 'Noter la température de chaque frigo aux heures prévues.', huile: 'Contrôler l’huile des friteuses.', receptions: 'À chaque livraison, choisir les produits reçus et prendre le bon en photo.', dlc: 'Créer les étiquettes de date des produits ouverts.',
   nettoyage: 'Cocher chaque tâche de nettoyage quand elle est faite.', commande: 'Cocher les produits à commander.', badge: 'Badger avec une photo quand tu arrives.', fidelite: 'Ajouter un tampon à un client.', roue: 'Vérifier le code d’un cadeau.' };
 
 V.bienvenue = async () => {
@@ -476,10 +476,12 @@ ACT['bienvenue-ok'] = async () => { noterBienvenue(); await aller('accueil'); };
 const ETAPES = [
   ['fonctions', 'Choisis tes fonctions', '', ['fonctions']],
   ['rappels', 'Active les rappels', 'Ton téléphone te prévient quand quelque chose est oublié.', []],
-  ['equipe', 'Ajoute ton équipe', 'Crée un compte pour chaque personne. Touche ensuite son nom pour mettre ses jours et ses heures.', ['equipe']],
+  ['equipe', 'Ajoute ton équipe', 'Crée un compte pour chaque personne qui travaille ici.', ['equipe']],
   ['horaires', 'Tes horaires', '', ['horaires', 'fermeture']],
+  ['arrivees', 'Arrivées du personnel', 'Chacun badge avec une photo en arrivant. Touche une personne pour mettre ses jours et son heure d’arrivée.', [], 'badge'],
   ['temperatures', 'Frigos et congélateurs', 'Ajoute chaque équipement à relever, puis les heures de relevé.', ['equipements', 'heures'], 'temperatures'],
   ['huile', 'Friteuses', '', ['friteuses'], 'huile'],
+  ['receptions', 'Réceptions', 'Il n’y a rien à régler ici. Voilà ce que ton équipe fait à chaque livraison.', [], 'receptions'],
   ['nettoyage', 'Nettoyage', '', ['nettoyage'], 'nettoyage'],
   ['dlc', 'Étiquettes DLC', 'Combien de jours tu gardes chaque type de produit une fois ouvert.', ['etiquettes'], 'dlc'],
   ['commande', 'Fournisseurs et commandes', 'Crée d’abord tes zones, puis tes fournisseurs avec leurs produits.', ['zones', 'fournisseurs', 'rappel-commande'], 'commande'],
@@ -499,8 +501,19 @@ V.configuration = async () => {
   let c = '<div class="sous2">Étape ' + (i + 1) + ' sur ' + l.length + '</div><div class="progres" style="margin:8px 0 18px"><i style="width:' + Math.round(100 * (i + 1) / l.length) + '%"></i></div>';
   if (e[2]) c += '<p class="sous2">' + esc(e[2]) + '</p>';
   if (k === 'rappels') c += carteNotifs(true) || '<div class="carte"><b>Pas de rappel ici</b><p class="sous2">' + (actif('notifs') ? 'Ce téléphone ou ce navigateur ne reçoit pas les notifications.' : 'Les rappels sont coupés pour ton restaurant. Active « Rappels sur le téléphone » à l’étape des fonctions.') + '</p></div>';
+  // qui a déjà ses horaires : sert à l'étape des arrivées et au récapitulatif
+  const plan = {}; (S.cache.plan || []).slice().sort((a, b) => a.jour_semaine - b.jour_semaine).forEach(h => { (plan[h.profil_id] = plan[h.profil_id] || []).push(JOURS[h.jour_semaine - 1].slice(0, 3) + ' ' + String(h.heure).slice(0, 5)); });
+  const emp = S.cache.employes || [], prets = emp.filter(m => plan[m.id]).length;
+  if (k === 'receptions') c += '<div class="carte"><ol style="margin:0;padding-left:22px;display:grid;gap:12px"><li>Toucher <b style="font-size:inherit">Réceptions</b>, puis <b style="font-size:inherit">Nouvelle réception</b>.</li><li>Écrire le fournisseur et choisir les produits reçus.</li><li>Mettre la température des produits froids ou surgelés, si besoin.</li><li>Dire si la livraison est conforme.</li><li>Prendre le bon de livraison en photo.</li></ol></div>' +
+    '<p class="sous2">Tout est gardé pour un contrôle sanitaire. Les produits proposés sont ceux de tes fournisseurs, que tu ajoutes ' + (actif('commande') ? 'à l’étape des commandes' : 'dans Réglages si tu actives les commandes') + '. On peut aussi en taper un nouveau.</p>';
+  if (k === 'arrivees') {
+    c += emp.map(m => '<button class="carte" data-a="modal-horaire" data-id="' + m.id + '"><b>' + esc(m.nom) + '</b><div class="sous2">' + (plan[m.id] ? esc(plan[m.id].join(', ')) : 'Pas encore d’horaires') + ' · toucher pour modifier</div></button>').join('') ||
+      '<div class="carte"><b>Aucun employé pour le moment</b><p class="sous2">Ajoute d’abord ton équipe, puis reviens ici mettre les horaires.</p><div class="rang"><button class="mini" data-a="config-etape" data-e="equipe">Ajouter mon équipe</button></div></div>';
+    c += sect('Quand quelqu’un arrive') + '<div class="carte ligne-edit" style="padding:12px 16px"><b>Me prévenir à chaque arrivée</b><button class="inter" role="switch" aria-checked="' + actif('annonce-badge') + '" aria-label="Me prévenir à chaque arrivée" data-a="option" data-k="annonce-badge"></button></div>' +
+      '<p class="sous2">Jusqu’à 15 minutes après son heure, la personne est à l’heure. Après, elle est en retard. Si elle oublie de badger, tu peux corriger son heure dans Arrivées du personnel.</p>';
+  }
   c += parties.map(r => (parties.length > 1 ? sect(r[2]) : '') + r[4]).join('');
-  if (k === 'fin') c += '<p class="sous2">Voilà ce qui est réglé. Touche une ligne pour la modifier. Tout reste accessible dans Réglages.</p>' + l.slice(0, -1).filter(x => x[0] !== 'rappels').map(x => { const r = rubs.find(y => y[0] === x[3][0]);
+  if (k === 'fin') c += '<p class="sous2">Voilà ce qui est réglé. Touche une ligne pour la modifier. Tout reste accessible dans Réglages.</p>' + l.slice(0, -1).filter(x => !['rappels', 'receptions'].includes(x[0])).map(x => { const r = x[0] === 'arrivees' ? ['', '⏱️', 'Arrivées du personnel', emp.length ? 'Horaires mis pour ' + prets + ' sur ' + emp.length : 'Aucun employé pour le moment'] : rubs.find(y => y[0] === x[3][0]);
     const sous = x[0] === 'fonctions' ? FONCTIONS.filter(f => actif(f[0])).length + ' fonctions activées' : r[3];
     return '<button class="carte lien-carte" data-a="config-etape" data-e="' + x[0] + '"><span style="font-size:28px">' + r[1] + '</span><span class="txt" style="gap:2px"><b style="font-size:18px">' + esc(r[2]) + '</b><span class="sous2">' + esc(sous) + '</span></span></button>'; }).join('');
   c += '<div style="margin-top:26px">' + (k === 'fin' ? bouton('Terminer', 'config-fin') : bouton('Continuer', 'config-etape', 'data-e="' + l[i + 1][0] + '"')) + bouton('Étape précédente', 'config-etape', 'data-e="' + (i ? l[i - 1][0] : 'debut') + '"', 'clair') + '</div>';
@@ -774,16 +787,55 @@ V.receptions = async () => {
     badge(x.conforme ? 'Conforme' : 'Non conforme', x.conforme ? 'vert' : 'rouge') +
     (x.photo_bon ? '<button class="mini" data-a="voir-photo" data-v="' + esc(x.photo_bon) + '">Voir le bon</button>' : '') +
     (estAdmin() ? '<button class="mini rouge" data-a="suppr-reception" data-id="' + x.id + '">Supprimer</button>' : '') + '</div>' +
+    ((x.produits || []).length ? '<div style="margin-top:10px">' + texteRecus(x).map(esc).join('<br>') + '</div>' : '') +
     (x.remarque ? '<div class="sous2" style="margin-top:8px">' + esc(x.remarque) + '</div>' : '') + '</div>').join('') ||
     '<p class="vide">Aucune réception pour le moment.</p>';
   return page(entete('Réceptions', 'Marchandise reçue', { retour: true }),
     bouton('Nouvelle réception', 'aller', 'data-v="reception-form"') + sect('Dernières réceptions') + lignes);
 };
+/* produits reçus : [{ nom, t }], la température reste facultative */
+const listeRecus = () => S.recus.map((x, i) => '<div class="carte" style="padding:12px 14px;margin-bottom:10px"><div class="ligne-edit"><b style="font-size:18px;overflow-wrap:anywhere">' + esc(x.nom) + '</b><button class="retirer" data-a="rec-retirer" data-i="' + i + '" aria-label="Retirer ' + esc(x.nom) + '">Retirer</button></div>' +
+  '<div class="rang" style="flex-wrap:nowrap;margin-top:6px"><button class="mini" data-a="rec-signe" data-i="' + i + '" aria-label="Plus ou moins">+/−</button><input class="rec-t" data-i="' + i + '" inputmode="decimal" autocomplete="off" aria-label="Température de ' + esc(x.nom) + '" placeholder="Température" value="' + esc(x.t) + '" style="padding:10px 12px"><b style="font-size:18px">°C</b></div></div>').join('') || '<p class="sous2">Aucun produit choisi.</p>';
+const lireRecus = () => document.querySelectorAll('.rec-t').forEach(e => { if (S.recus[e.dataset.i]) S.recus[e.dataset.i].t = e.value.trim(); });
+const montrerRecus = () => { document.getElementById('rec-liste').innerHTML = listeRecus(); };
+ACT['rec-retirer'] = el => { lireRecus(); S.recus.splice(Number(el.dataset.i), 1); montrerRecus(); };
+// le clavier à chiffres de l'iPhone n'a pas de touche « moins »
+ACT['rec-signe'] = el => { const e = document.querySelector('.rec-t[data-i="' + el.dataset.i + '"]'), v = e.value.trim().replace('−', '-'); e.value = v[0] === '-' ? v.slice(1) : '-' + v; e.focus(); };
+ACT['rec-choisir'] = async () => {
+  lireRecus();
+  const { data, error } = await db.from('produits_fournisseur').select('nom').eq('restaurant_id', S.rid).order('nom').limit(2000);
+  if (error) throw error;
+  const noms = [...new Set(data.map(x => x.nom).concat(S.recus.map(x => x.nom)))].sort((a, b) => a.localeCompare(b, 'fr'));
+  modal('<h2>Produits reçus</h2><label for="rec-q" style="margin-top:0">' + (noms.length ? 'Chercher ou ajouter un produit' : 'Nom du produit') + '</label><input id="rec-q" autocomplete="off" maxlength="80">' +
+    bouton('Ajouter ce produit', 'rec-nouveau', 'id="rec-n" hidden style="margin-top:12px"', 'clair') +
+    '<div id="rec-choix" style="margin-top:14px">' + noms.map(n => caseRecu(n, S.recus.some(x => x.nom === n))).join('') + '</div>' + fin('rec-valider', 'Valider'));
+  document.getElementById('rec-q').oninput = filtrerRecus;
+};
+const caseRecu = (n, coche) => '<label class="coche" style="padding:10px 0;font-size:17px"><input type="checkbox" class="rec-p" value="' + esc(n) + '"' + (coche ? ' checked' : '') + '><span>' + esc(n) + '</span></label>';
+const simple = t => String(t).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+function filtrerRecus() {
+  const q = simple(val('rec-q')); let exact = false;
+  document.querySelectorAll('.rec-p').forEach(c => { const n = simple(c.value); if (n === q) exact = true; c.parentElement.style.display = n.includes(q) ? '' : 'none'; });
+  const b = document.getElementById('rec-n'); b.hidden = !q || exact; b.textContent = 'Ajouter « ' + val('rec-q').trim() + ' »';
+}
+ACT['rec-nouveau'] = () => {
+  const n = val('rec-q').trim(); if (!n) return;
+  document.getElementById('rec-choix').insertAdjacentHTML('afterbegin', caseRecu(n, true));
+  document.getElementById('rec-q').value = ''; filtrerRecus();
+};
+ACT['rec-valider'] = () => {
+  const noms = [...document.querySelectorAll('.rec-p:checked')].map(c => c.value), q = val('rec-q').trim();
+  if (q && !document.getElementById('rec-n').hidden) noms.push(q); // nom tapé sans toucher « Ajouter »
+  S.recus = noms.map(n => S.recus.find(x => x.nom === n) || { nom: n, t: '' });
+  fermer(); montrerRecus();
+};
+const texteRecus = x => (x.produits || []).map(p => p.nom + (p.temperature != null ? ' : ' + deg(p.temperature) : ''));
+
 V['reception-form'] = async () => {
-  S.conf = true;
+  S.conf = true; S.recus = [];
   return page(entete('Nouvelle réception', 'Contrôle à la livraison', { retour: true }),
     '<label for="rf">Fournisseur</label><input id="rf" autocomplete="off">' +
-    '<label for="rt">Température du produit (°C, facultatif)</label><input id="rt" inputmode="decimal" autocomplete="off">' +
+    '<label>Produits reçus (facultatif)</label><div id="rec-liste">' + listeRecus() + '</div>' + bouton('Choisir les produits', 'rec-choisir', '', 'clair') +
     '<label>Conformité</label><div class="choix"><button class="chip actif" id="c-oui" data-a="conf" data-v="1">Conforme</button><button class="chip" id="c-non" data-a="conf" data-v="0">Non conforme</button></div>' +
     '<label for="rr">Remarque (facultatif)</label><textarea id="rr"></textarea>' +
     '<label for="rp">Photo du bon de livraison</label><input id="rp" type="file" accept="image/*"><div class="sous2" id="rp-info"></div>' +
@@ -797,9 +849,10 @@ ACT.conf = el => {
 ACT['enregistrer-reception'] = async el => {
   const fournisseur = val('rf').trim();
   if (!fournisseur) return alerte('Fournisseur manquant', 'Indique le nom du fournisseur.');
-  const tv = val('rt').trim().replace(',', '.');
-  const t = tv === '' ? null : parseFloat(tv);
-  if (tv !== '' && isNaN(t)) return alerte('Température invalide', 'Tape un nombre, par exemple 3,5.');
+  lireRecus();
+  const produits = S.recus.map(x => { const v = String(x.t).replace(',', '.').replace('−', '-').replace(/\s/g, ''); return { nom: x.nom, temperature: v === '' ? null : Number(v) }; });
+  const faux = produits.find(x => x.temperature !== null && !(Math.abs(x.temperature) < 200));
+  if (faux) return alerte('Température invalide', faux.nom + ' : tape un nombre, par exemple 3,5, ou laisse vide.');
   el.disabled = true; el.textContent = 'Enregistrement…';
   try {
     let chemin = null;
@@ -810,7 +863,7 @@ ACT['enregistrer-reception'] = async el => {
       const up = await db.storage.from('bons').upload(chemin, blob, { contentType: 'image/jpeg' });
       if (up.error) throw up.error;
     }
-    const { error } = await db.from('receptions').insert({ restaurant_id: S.rid, fournisseur, temperature: t, conforme: S.conf,
+    const { error } = await db.from('receptions').insert({ restaurant_id: S.rid, fournisseur, produits, conforme: S.conf,
       remarque: val('rr').trim() || null, photo_bon: chemin, utilisateur_id: S.profil.id });
     if (error) throw error;
     await aller('receptions');
@@ -2101,8 +2154,8 @@ V.dossier = async () => {
     hu.map(x => [dateHeure(x.fait_le), esc(H[x.friteuse_id] || 'Friteuse'), x.taux != null ? num(x.taux) + ' %' : '', '<span class="' + (x.resultat === 'changer' ? 'rouge-t' : '') + '">' + HUILE[x.resultat][0] + '</span>', x.changee ? 'Oui' : '', esc(x.remarque || ''), esc(nomDe(x))]));
   if (garde('nettoyage', ne)) c += '<h3>Nettoyages validés</h3>' + tab(['Date', 'Tâche', 'Zone', 'Validé par', 'Heure'],
     ne.map(x => [dateFr(x.jour), esc(T[x.tache_id] ? T[x.tache_id].nom : 'Tâche retirée'), esc(T[x.tache_id] ? T[x.tache_id].zone : ''), esc(nomDe(x)), heureDe(x.valide_le)]));
-  if (garde('receptions', rc)) c += '<h3>Réceptions de marchandise</h3>' + tab(['Date', 'Fournisseur', 'Température', 'Conformité', 'Remarque', 'Reçu par', 'Bon'],
-    rc.map(x => [dateHeure(x.recu_le), esc(x.fournisseur), x.temperature != null ? esc(deg(x.temperature)) : '', x.conforme ? 'Conforme' : '<span class="rouge-t">Non conforme</span>', esc(x.remarque || ''), esc(nomDe(x)),
+  if (garde('receptions', rc)) c += '<h3>Réceptions de marchandise</h3>' + tab(['Date', 'Fournisseur', 'Produits et températures', 'Conformité', 'Remarque', 'Reçu par', 'Bon'],
+    rc.map(x => [dateHeure(x.recu_le), esc(x.fournisseur), [x.temperature != null ? deg(x.temperature) : ''].concat(texteRecus(x)).filter(Boolean).map(esc).join('<br>'), x.conforme ? 'Conforme' : '<span class="rouge-t">Non conforme</span>', esc(x.remarque || ''), esc(nomDe(x)),
       x.photo_bon ? '<button class="mini noprint" data-a="voir-photo" data-v="' + esc(x.photo_bon) + '">Voir le bon</button>' : '']));
   if (garde('dlc', dl)) c += '<h3>Étiquettes DLC</h3>' + tab(['Ouvert le', 'Produit', 'Type', 'DLC', 'Statut', 'Par'],
     dl.map(x => [dateFr(x.date_ouverture), esc(x.produit), esc(x.type_nom || ''), dateFr(x.dlc), x.termine ? 'Terminé / jeté' : (x.dlc < J ? '<span class="rouge-t">Périmé</span>' : 'En cours'), esc(nomDe(x))]));
