@@ -79,7 +79,7 @@ const vue = $('vue'), g = vue.getContext('2d'), video = document.createElement('
 const petit = document.createElement('canvas'), pg = petit.getContext('2d');
 const TICK = 125, AVANT = 5000, APRES = 4000, det = createDetector();
 let cam = null, zone = null, client = null, pose = null, main = null, toCPU = null, flux = null, pc = null, mode = null, tour = 0, stamp = 0, cadence = 100, lent = false;
-let anneau = [], attente = null, mains = [], occupe = false, trace = null, glisse = null, depart = null, dernier = { t: 0, at: 0 }, relance = false;
+let lancer = null, anneau = [], attente = null, mains = [], occupe = false, trace = null, glisse = null, depart = null, dernier = { t: 0, at: 0 }, relance = false;
 let conf = {}; try { conf = JSON.parse(localStorage.getItem(CONF) || '{}'); } catch {}
 const retenir = o => { Object.assign(conf, o); try { localStorage.setItem(CONF, JSON.stringify(conf)); } catch {} };
 const dire = (t, mal) => { $('msg').textContent = t; $('msg').className = mal ? 'erreur' : ''; };
@@ -135,9 +135,12 @@ function closed(W, E, torse) {
   cg.fillStyle = '#000'; cg.fillRect(0, 0, 256, 256); cg.drawImage(video, x - s / 2, y - s / 2, s, s, 0, 0, 256, 256);
   const l = main.detect(coupe).landmarks[0]; return l ? estFermee(l) : null;
 }
-async function image(at) {
-  const W = video.videoWidth, H = video.videoHeight; if (!W) return;
+function taille() {
+  const W = video.videoWidth, H = video.videoHeight;
   if (vue.width !== W || vue.height !== H) { vue.width = W; vue.height = H; $('scene').style.aspectRatio = W + '/' + H; petit.width = Math.min(640, W); petit.height = Math.round(petit.width * H / W); }
+}
+async function image(at) {
+  const W = video.videoWidth, H = video.videoHeight; if (!W) return; taille();
   stamp = Math.max(stamp + 1, Math.round(performance.now()));
   const r = pose.detectForVideo(video, stamp), res = det.step(r.landmarks, at, W / H, { sens: $('sens').value, zone, client, closed }); r.close?.();
   mains = res.hands; dessiner(); pg.drawImage(video, 0, 0, petit.width, petit.height);
@@ -213,7 +216,7 @@ async function direct(auto) {
     $('go').disabled = false; return false;
   }
 }
-$('go').onclick = () => { if (relance) { relance = false; retenir({ auto: false }); arreter(); signe(); return dire('Surveillance arrêtée.'); } if (mode) { const v = mode === 'video'; arreter(); if (!v) { retenir({ auto: false }); signe(); } dire(v ? 'Analyse arrêtée.' : 'Surveillance arrêtée.'); } else if (cam.type !== 'webcam' && !conf.relie) reglage(); else direct(); };
+$('go').onclick = () => { if (lancer) return lancer(); if (relance) { relance = false; retenir({ auto: false }); arreter(); signe(); return dire('Surveillance arrêtée.'); } if (mode) { const v = mode === 'video'; arreter(); if (!v) { retenir({ auto: false }); signe(); } dire(v ? 'Analyse arrêtée.' : 'Surveillance arrêtée.'); } else if (cam.type !== 'webcam' && !conf.relie) reglage(); else direct(); };
 $('cam').onchange = async () => { retenir({ webcam: $('cam').value }); if (mode === 'direct') { arreter(); await direct(); } };
 
 // --- Relier une Dahua ou un lien
@@ -229,7 +232,14 @@ $('fichier').onchange = async () => {
   try {
     $('go').disabled = true; await charger();
     await new Promise((ok, no) => { video.onloadeddata = ok; video.onerror = () => no(Object.assign(new Error(), { name: 'Format' })); video.srcObject = null; video.src = url; video.load(); });
-    debut('video'); zones(); $('go').disabled = false; const moi = tour, D = video.duration; let n = 0;
+    debut('video'); zones(); $('go').disabled = false;
+    if (!zone) { // les zones d'abord, pour ne pas analyser la vidéo deux fois
+      await new Promise(ok => { video.onseeked = ok; video.currentTime = Math.min(.1, video.duration / 2); setTimeout(ok, 3000); });
+      taille(); dessiner(); $('go').textContent = 'Lancer l\'analyse'; $('go').className = 'btn'; etat('Prête');
+      dire('Touche « Tracer la caisse » et entoure la caisse avec ton doigt. Fais pareil avec « Tracer le client ». Puis touche « Lancer l\'analyse ».');
+      await new Promise(ok => { lancer = ok; }); lancer = null; tracer(null); $('go').textContent = 'Arrêter l\'analyse'; $('go').className = 'btn noir';
+    }
+    const moi = tour, D = video.duration; let n = 0;
     $('barre').hidden = false; etat('Analyse', true); dire(zone ? 'Analyse en cours.' : 'Sans zone de caisse, seules les poches sont surveillées. Trace la zone, puis relance la vidéo.');
     for (let t = 0; t < D && moi === tour; t += TICK / 1000) {
       await new Promise(ok => { video.onseeked = ok; video.currentTime = t; if (t === 0 && !video.seeking) ok(); }); if (moi !== tour) break;

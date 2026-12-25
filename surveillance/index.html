@@ -121,7 +121,7 @@ async function etab(t) {
   const r = S.restos.find(r => r.id === S.resto); if (!r) return aller('accueil');
   entete(r.nom, r.ville, true); const cams = S.cams.filter(c => c.restaurant_id === r.id), l = await extraits(cams); if (t !== tour) return;
   app.innerHTML = `<h2>Caméras</h2>${cams.length ? `<div class="grille">${cams.map(c => `<div class="carte"><b>${esc(c.nom)}</b><span class="rec ${marche(c) ? 'on' : ''}">${marche(c) ? 'En marche' : c.vu_le ? 'À l\'arrêt, vue le ' + quand(c.vu_le) : 'Pas encore branchée'}</span><br><span class="gris">${{ dahua: 'Dahua ' + esc(c.source.ip || ''), lien: 'Par lien', webcam: 'Webcam USB' }[c.type]}</span>
-      <div class="rang"><button class="mini jaune" data-o="${c.id}">${c.vu_le ? 'Lien de la caisse' : 'Brancher'}</button><button class="mini" data-m="${c.id}">Modifier</button></div></div>`).join('')}</div>` : `<div class="vide"><p>Aucune caméra ici. Ajoute celle de la caisse pour commencer.</p></div>`}
+      <div class="rang"><button class="mini jaune" data-o="${c.id}">${c.vu_le ? 'Lien de la caisse' : 'Brancher'}</button><a class="mini jaune" href="poste.html#${c.cle}">Analyser une vidéo</a><button class="mini" data-m="${c.id}">Modifier</button></div></div>`).join('')}</div>` : `<div class="vide"><p>Aucune caméra ici. Ajoute celle de la caisse pour commencer.</p></div>`}
     <button class="btn" id="aj" style="margin-top:14px;max-width:480px">Ajouter une caméra</button>
     ${cams.length ? `<h2>Extraits à regarder</h2>${blocJour()}${blocExtraits(l)}` : ''}`;
   $('aj').onclick = () => formulaire(r);
