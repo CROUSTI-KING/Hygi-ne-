@@ -444,7 +444,7 @@ async function demarrer(msg) {
 
 /* ---------------- premiere connexion ---------------- */
 // seulement pour les comptes et les restaurants créés depuis cette fonction : les autres ne voient rien de nouveau
-const BIENVENUE_DEPUIS = Date.parse('2026-12-25T15:00:00Z');
+const BIENVENUE_DEPUIS = Date.parse('2026-12-25T14:40:00Z');
 const recent = x => !!x && Date.parse(x.cree_le) >= BIENVENUE_DEPUIS;
 const aConfigurer = () => !vraiSuper() && estAdmin() && recent(resto()) && !S.configFaite;
 async function ouvrirAccueil() {
