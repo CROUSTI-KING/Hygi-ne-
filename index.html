@@ -233,7 +233,7 @@ const FONCTIONS = [['temperatures', '🌡️', 'Températures'], ['huile', '🍟
 // affiché par défaut (on note ce qui est retiré), sauf les fonctions marquées « true » : à activer par l'administrateur
 async function chargerOptions() {
   const rid = S.rid;
-  const { data, error } = await db.from('options_restaurant').select('masquees, actives, rappel_huile, huile_jours, ouverture, fermeture, commande_heure, commande_jours').eq('restaurant_id', S.rid).maybeSingle();
+  const { data, error } = await db.from('options_restaurant').select('masquees, actives, rappel_huile, huile_jours, ouverture, fermeture, commande_heure, commande_jours, config_faite').eq('restaurant_id', S.rid).maybeSingle();
   if (error && !['PGRST205', '42P01'].includes(error.code)) throw error; // table pas encore créée : tout reste affiché
   S.masquees = (data && data.masquees) || [];
   S.actives = (data && data.actives) || [];
@@ -241,6 +241,7 @@ async function chargerOptions() {
   S.huileJours = (data && data.huile_jours) || 0;
   S.cmdHeure = (data && data.commande_heure) || '';
   S.cmdJours = (data && data.commande_jours) || [];
+  S.configFaite = !!(data && data.config_faite);
   S.ouverture = (data && data.ouverture) || '';
   S.fermeture = (data && data.fermeture) || '';
   S.optRid = rid;
@@ -357,12 +358,12 @@ async function abonnerPush() {
 }
 // à chaque ouverture : si c'est déjà autorisé, on renouvelle l'abonnement sans rien demander
 function suivrePush() { if (pushPossible() && Notification.permission === 'granted') abonnerPush().catch(() => {}); }
-function carteNotifs() {
+function carteNotifs(accueilli) { // accueilli : écrans de bienvenue, sans « Plus tard »
   if (!actif('notifs') || !(actif('temperatures') || actif('badge') || actif('nettoyage'))) return '';
-  if (memo('notif-plus-tard') && Date.now() - Number(memo('notif-plus-tard')) < 7 * 864e5) return '';
-  const carte = (titre, txt, plus) => '<div class="carte"><b>🔔 ' + titre + '</b><p class="sous2">' + txt + '</p><div class="rang">' + (plus || '') + '<button class="mini" data-a="notif-plus-tard">Plus tard</button></div></div>';
+  if (!accueilli && memo('notif-plus-tard') && Date.now() - Number(memo('notif-plus-tard')) < 7 * 864e5) return '';
+  const carte = (titre, txt, plus) => '<div class="carte"><b>🔔 ' + titre + '</b><p class="sous2">' + txt + '</p><div class="rang">' + (plus || '') + (accueilli ? '' : '<button class="mini" data-a="notif-plus-tard">Plus tard</button>') + '</div></div>';
   if (!pushPossible()) return estIphone() && !ecranAccueilIphone() ? carte('Recevoir les rappels', 'Ajoute d’abord l’application à l’écran d’accueil : bouton Partager, puis « Sur l’écran d’accueil ». Ouvre-la ensuite depuis la nouvelle icône.') : '';
-  if (Notification.permission === 'granted') return '';
+  if (Notification.permission === 'granted') return accueilli ? '<div class="carte">' + badge('✅ Notifications activées', 'vert') + '<p class="sous2" style="margin-bottom:0">Tu recevras les rappels sur ce téléphone.</p></div>' : '';
   if (Notification.permission === 'denied') return carte('Rappels bloqués', estIphone() ? 'Les notifications sont refusées sur ce téléphone. Pour les réactiver : Réglages de l’iPhone, Notifications, Crousti King.' :
     (/SamsungBrowser/.test(navigator.userAgent) ? 'Le navigateur Samsung bloque les notifications. Le plus simple : ouvre l’application avec Chrome, connecte-toi et touche « Activer les notifications ».' :
       'Les notifications sont refusées sur ce téléphone. Dans Chrome, touche l’icône à gauche de l’adresse du site, puis Autorisations, Notifications, Autoriser. Vérifie aussi Paramètres du téléphone, Notifications, Chrome.'));
@@ -394,7 +395,7 @@ async function chargerRestos() {
     if (error) throw error;
     S.restos = data.filter(r => !r.archive).map(r => Object.assign({}, r, { role: 'admin' }));
   } else {
-    const { data, error } = await db.from('acces_restaurants').select('role, restaurants(id,nom,ville,bloque,archive,abonnement_fin,message_admin)').eq('profil_id', S.profil.id);
+    const { data, error } = await db.from('acces_restaurants').select('role, restaurants(id,nom,ville,bloque,archive,abonnement_fin,message_admin,cree_le)').eq('profil_id', S.profil.id);
     if (error) throw error;
     S.restos = data.filter(x => x.restaurants && !x.restaurants.archive).map(x => Object.assign({}, x.restaurants, { role: x.role })).sort((a, b) => a.nom.localeCompare(b.nom));
   }
@@ -409,13 +410,14 @@ async function demarrer(msg) {
   if (!db) db = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
   const { data: { session } } = await db.auth.getSession();
   if (!session) return ecranConnexion(msg);
-  const { data: profil, error } = await db.from('profils').select('id,nom,role,bloque').eq('id', session.user.id).single();
+  const { data: profil, error } = await db.from('profils').select('id,nom,role,bloque,cree_le').eq('id', session.user.id).single();
   if (error || !profil) {
     await db.auth.signOut();
     return ecranConnexion('Compte introuvable. Contacte ton administrateur.' + (error ? ' (' + error.code + ')' : ''));
   }
   if (profil.bloque) { await db.auth.signOut(); return ecranConnexion('Ton accès est bloqué.'); }
   S.profil = profil;
+  S.bienvenueVue = !!(session.user.user_metadata || {}).bienvenue;
   ecouterCommande();
   try { await chargerRestos(); } catch (e) { return ecranConnexion('Erreur : ' + e.message); }
   if (!S.restos.length) {
@@ -436,9 +438,85 @@ async function demarrer(msg) {
   suivrePush();
   if (rs && cadeau) return aller('cadeaux', { code: cadeau });
   if (rs && ['temperatures', 'badge', 'huile', 'nettoyage', 'commande'].includes(q.get('v'))) return aller(q.get('v'));
-  await aller('accueil');
+  await ouvrirAccueil();
   if (cadeau) alerte('Autre établissement', 'Ce cadeau vient d’un établissement auquel tu n’as pas accès.');
 }
+
+/* ---------------- premiere connexion ---------------- */
+// seulement pour les comptes et les restaurants créés depuis cette fonction : les autres ne voient rien de nouveau
+const BIENVENUE_DEPUIS = Date.parse('2026-12-25T15:00:00Z');
+const recent = x => !!x && Date.parse(x.cree_le) >= BIENVENUE_DEPUIS;
+const aConfigurer = () => !vraiSuper() && estAdmin() && recent(resto()) && !S.configFaite;
+async function ouvrirAccueil() {
+  try { await chargerOptions(); } catch (e) { return aller('accueil'); }
+  if (aConfigurer() && !memo('config-plus-tard-' + S.rid)) return aller('configuration');
+  if (!vraiSuper() && recent(S.profil) && !S.bienvenueVue) return aller('bienvenue');
+  return aller('accueil');
+}
+// noté sur le compte, pas sur le téléphone : l'accueil ne revient pas si la personne change d'appareil
+async function noterBienvenue() {
+  if (S.bienvenueVue) return;
+  S.bienvenueVue = true;
+  await db.auth.updateUser({ data: { bienvenue: true } }).catch(() => {});
+}
+const prenom = () => String(S.profil.nom || '').trim().split(/\s+/)[0];
+const AIDE = { temperatures: 'Noter la température de chaque frigo aux heures prévues.', huile: 'Contrôler l’huile des friteuses.', receptions: 'Prendre en photo le bon à chaque livraison.', dlc: 'Créer les étiquettes de date des produits ouverts.',
+  nettoyage: 'Cocher chaque tâche de nettoyage quand elle est faite.', commande: 'Cocher les produits à commander.', badge: 'Badger avec une photo quand tu arrives.', fidelite: 'Ajouter un tampon à un client.', roue: 'Vérifier le code d’un cadeau.' };
+
+V.bienvenue = async () => {
+  const notifs = carteNotifs(true), f = FONCTIONS.filter(x => AIDE[x[0]] && actif(x[0]));
+  return page(entete('Bienvenue ' + prenom(), [resto().nom, resto().ville].filter(Boolean).join(' · ')),
+    (notifs ? '<p class="sous2">Active d’abord tes notifications, pour ne rien oublier pendant ton service.</p>' + notifs : '') +
+    (f.length ? sect('Ce que tu fais ici') + '<div class="carte">' + f.map((x, i) => '<div style="display:flex;gap:12px;align-items:flex-start' + (i ? ';margin-top:16px' : '') + '"><span style="font-size:24px;line-height:1.2">' + x[1] + '</span><div><b style="font-size:18px">' + esc(x[2]) + '</b><div class="sous2">' + AIDE[x[0]] + '</div></div></div>').join('') + '</div>' : '') +
+    bouton('Commencer', 'bienvenue-ok'));
+};
+ACT['bienvenue-ok'] = async () => { noterBienvenue(); await aller('accueil'); };
+
+// étapes : clé, titre, explication, rubriques des réglages à montrer, fonction nécessaire
+const ETAPES = [
+  ['fonctions', 'Choisis tes fonctions', '', ['fonctions']],
+  ['rappels', 'Active les rappels', 'Ton téléphone te prévient quand quelque chose est oublié.', []],
+  ['equipe', 'Ajoute ton équipe', 'Crée un compte pour chaque personne. Touche ensuite son nom pour mettre ses jours et ses heures.', ['equipe']],
+  ['horaires', 'Tes horaires', '', ['horaires', 'fermeture']],
+  ['temperatures', 'Frigos et congélateurs', 'Ajoute chaque équipement à relever, puis les heures de relevé.', ['equipements', 'heures'], 'temperatures'],
+  ['huile', 'Friteuses', '', ['friteuses'], 'huile'],
+  ['nettoyage', 'Nettoyage', '', ['nettoyage'], 'nettoyage'],
+  ['dlc', 'Étiquettes DLC', 'Combien de jours tu gardes chaque type de produit une fois ouvert.', ['etiquettes'], 'dlc'],
+  ['commande', 'Fournisseurs et commandes', 'Crée d’abord tes zones, puis tes fournisseurs avec leurs produits.', ['zones', 'fournisseurs', 'rappel-commande'], 'commande'],
+  ['fin', 'C’est prêt', '', []]
+];
+const etapes = () => ETAPES.filter(e => !e[4] || actif(e[4]));
+V.configuration = async () => {
+  if (!estAdmin()) { S.vue = 'accueil'; S.p = {}; return V.accueil(); }
+  const rubs = await rubriquesReglages(), l = etapes(), cle = 'config-etape-' + S.rid, nomR = [resto().nom, resto().ville].filter(Boolean).join(' · ');
+  const k = S.p.e || (aConfigurer() && memo(cle)) || 'debut', i = l.findIndex(e => e[0] === k);
+  const plusTard = '<button class="lien" data-a="config-plus-tard">Plus tard</button>';
+  if (i < 0) return page(entete('Bienvenue ' + prenom(), nomR, { droite: plusTard }),
+    '<div class="carte"><b>On prépare ton restaurant ensemble</b><p class="sous2">Tu choisis tes fonctions, tu actives les rappels, tu ajoutes ton équipe, puis tu règles le reste. Tu peux passer une étape et y revenir quand tu veux.</p></div>' +
+    bouton('Commencer', 'config-etape', 'data-e="' + l[0][0] + '"'));
+  memo(cle, k);
+  const e = l[i], parties = e[3].map(x => rubs.find(r => r[0] === x)).filter(Boolean);
+  let c = '<div class="sous2">Étape ' + (i + 1) + ' sur ' + l.length + '</div><div class="progres" style="margin:8px 0 18px"><i style="width:' + Math.round(100 * (i + 1) / l.length) + '%"></i></div>';
+  if (e[2]) c += '<p class="sous2">' + esc(e[2]) + '</p>';
+  if (k === 'rappels') c += carteNotifs(true) || '<div class="carte"><b>Pas de rappel ici</b><p class="sous2">' + (actif('notifs') ? 'Ce téléphone ou ce navigateur ne reçoit pas les notifications.' : 'Les rappels sont coupés pour ton restaurant. Active « Rappels sur le téléphone » à l’étape des fonctions.') + '</p></div>';
+  c += parties.map(r => (parties.length > 1 ? sect(r[2]) : '') + r[4]).join('');
+  if (k === 'fin') c += '<p class="sous2">Voilà ce qui est réglé. Touche une ligne pour la modifier. Tout reste accessible dans Réglages.</p>' + l.slice(0, -1).filter(x => x[0] !== 'rappels').map(x => { const r = rubs.find(y => y[0] === x[3][0]);
+    const sous = x[0] === 'fonctions' ? FONCTIONS.filter(f => actif(f[0])).length + ' fonctions activées' : r[3];
+    return '<button class="carte lien-carte" data-a="config-etape" data-e="' + x[0] + '"><span style="font-size:28px">' + r[1] + '</span><span class="txt" style="gap:2px"><b style="font-size:18px">' + esc(r[2]) + '</b><span class="sous2">' + esc(sous) + '</span></span></button>'; }).join('');
+  c += '<div style="margin-top:26px">' + (k === 'fin' ? bouton('Terminer', 'config-fin') : bouton('Continuer', 'config-etape', 'data-e="' + l[i + 1][0] + '"')) + bouton('Étape précédente', 'config-etape', 'data-e="' + (i ? l[i - 1][0] : 'debut') + '"', 'clair') + '</div>';
+  return page(entete(e[1], nomR, { droite: plusTard }), c);
+};
+ACT['config-etape'] = el => aller('configuration', { e: el.dataset.e });
+ACT['config-plus-tard'] = async () => { memo('config-plus-tard-' + S.rid, '1'); noterBienvenue(); await aller('accueil'); };
+ACT['config-fin'] = async el => {
+  el.disabled = true;
+  try {
+    const { error } = await db.from('options_restaurant').upsert({ restaurant_id: S.rid, config_faite: new Date().toISOString() });
+    if (error) throw error;
+    memo('config-etape-' + S.rid, 'debut'); noterBienvenue();
+    await chargerOptions(); await aller('accueil');
+  } finally { el.disabled = false; }
+};
 
 /* ---------------- accueil ---------------- */
 V.accueil = async () => {
@@ -478,6 +556,7 @@ V.accueil = async () => {
     '<div class="progres"><i style="width:' + pct + '%"></i></div></div>';
   corps += '<div class="carte ligne-edit"><div><div class="sous2">Établissement</div><b>' + esc([resto().nom, resto().ville].filter(Boolean).join(' · ')) + '</b></div>' +
     ((estSuper() || S.restos.length > 1) ? '<button class="mini" data-a="changer">Changer</button>' : '') + '</div>';
+  if (aConfigurer()) corps += '<div class="carte alerte"><b>Ton restaurant n’est pas fini de régler</b><p>Reprends la configuration là où tu t’es arrêté.</p><div class="rang"><button class="mini" data-a="aller" data-v="configuration">Continuer</button></div></div>';
   corps += carteNotifs();
   if (vraiSuper()) corps += '<div class="carte"><div class="sous2">Ma vue dans ce restaurant</div><div class="choix">' +
     [['super', 'Super admin'], ['admin', 'Administrateur'], ['employe', 'Employé']].map(m => '<button class="chip' + (modeVue() === m[0] ? ' actif' : '') + '" data-a="mode" data-m="' + m[0] + '">' + m[1] + '</button>').join('') + '</div></div>';
@@ -974,8 +1053,7 @@ const cases = (vue, rubs) => '<div class="cases">' + rubs.map(r => '<button clas
 const nb = (n, un, plusieurs) => n ? n + ' ' + (n > 1 ? plusieurs : un) : 'Rien pour le moment';
 
 /* ---------------- reglages (administrateur) ---------------- */
-V.reglages = async () => {
-  if (!estAdmin()) { S.vue = 'accueil'; S.p = {}; return V.accueil(); }
+async function rubriquesReglages() {
   const r = S.rid;
   const rep = await Promise.all([
     db.from('acces_restaurants').select('role, profil_id, profils(nom)').eq('restaurant_id', r),
@@ -1081,7 +1159,13 @@ V.reglages = async () => {
   }
   if (actif('fidelite')) { c += await reglagesFidelite(); rub('fidelite', '⭐', 'Carte de fidélité', S.cache.fid ? S.cache.fid.tampons + ' tampons' : 'À régler'); }
   if (actif('roue')) rubs.push(['roue', '🎁', 'Roue des cadeaux', 'Jeu pour les clients']);
+  rubs.push(['configuration', '🧭', 'Configuration guidée', 'Tout régler étape par étape']);
   if (!estSuper()) rubs.push(['demande', '🏪', 'Nouvel établissement', 'Faire une demande']);
+  return rubs;
+}
+V.reglages = async () => {
+  if (!estAdmin()) { S.vue = 'accueil'; S.p = {}; return V.accueil(); }
+  const rubs = await rubriquesReglages();
   const ouverte = rubs.find(x => x[4] != null && x[0] === S.p.s);
   return ouverte ? page(entete(ouverte[2], resto().nom, { retour: true }), ouverte[4])
     : page(entete('Réglages', resto().nom, { retour: true }), cases('reglages', rubs));
@@ -2038,7 +2122,7 @@ ACT.rafraichir = () => rendre(false);
 ACT.changer = () => modal('<h2>Choisir un établissement</h2>' + S.restos.map(r =>
   '<button class="btn ' + (r.id === S.rid ? '' : 'clair') + '" data-a="choisir-resto" data-id="' + r.id + '" ' + (r.bloque && !estSuper() ? 'disabled' : '') + '>' +
   esc(r.nom) + (r.ville ? ' · ' + esc(r.ville) : '') + (r.bloque ? ' (bloqué)' : '') + '</button>').join('') + '<button class="btn clair" data-a="fermer">Annuler</button>');
-ACT['choisir-resto'] = el => { fermer(); S.rid = el.dataset.id; memo('rid', S.rid); return aller('accueil'); };
+ACT['choisir-resto'] = el => { fermer(); S.rid = el.dataset.id; memo('rid', S.rid); return ouvrirAccueil(); };
 ACT.connexion = async el => {
   const mail = val('mail').trim().toLowerCase(), mdp = val('mdp');
   const msg = document.getElementById('msg');
