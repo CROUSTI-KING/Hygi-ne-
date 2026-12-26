@@ -29,7 +29,7 @@ code { background:var(--l); padding:2px 6px; border-radius:6px; overflow-wrap:an
 <body>
 <header class="haut"><div>
   <div class="ligne"><span class="marque"><img src="../icon-192.png" alt=""><span>CROUSTI-KING Surveillance</span></span><span class="rec" id="etat" role="status">Arrêtée</span></div>
-  <div class="ligne"><h1 id="nom">Caméra de caisse</h1><a class="lien retour" id="retour" hidden>‹ Retour</a></div><p class="sous" id="ou"></p>
+  <div class="ligne"><h1 id="nom">Caméra de caisse</h1><a class="lien retour" id="retour" hidden>‹ Retour</a></div><div class="ligne"><p class="sous" id="ou"></p><button class="lien retour" id="act">↻ Actualiser</button></div>
 </div></header>
 <main class="contenu">
 <div class="vide" id="refus" hidden><p>Ce lien n'est plus bon. Demande le nouveau lien au responsable.</p></div>
@@ -335,6 +335,9 @@ $('scene').onpointerup = () => {
   glisse = null; dessiner();
 };
 $('scene').onpointercancel = () => { depart = glisse = null; };
+
+// Recharge la page ; la surveillance repart seule. L'extrait en cours est d'abord mis à l'abri
+$('act').onclick = async () => { $('act').disabled = true; $('act').textContent = 'Actualisation'; if (mode !== 'video') { finir(); await Promise.race([garde, new Promise(ok => setTimeout(ok, 3000))]); } location.reload(); };
 
 // --- Ouverture
 (async function ouvrir() {

@@ -196,11 +196,15 @@ const repondre = r => { const f = S.confCb; S.confCb = null; fermer(); if (f) f(
 function alerte(titre, msg) { modal('<h2>' + esc(titre) + '</h2><p>' + esc(msg) + '</p><button class="btn" data-a="fermer">OK</button>'); }
 const erreur = e => alerte('Erreur', (e && e.message) ? e.message : String(e));
 
+// bouton « Actualiser » des admins ; pas sur les pages où l'on remplit un formulaire, il effacerait la saisie
+const SANS_ACTU = ['clavier', 'reception-form', 'dlc-form', 'badge-form', 'demande', 'bienvenue', 'configuration'];
+const actualisable = () => !!S.profil && !!S.vue && estAdmin() && !SANS_ACTU.includes(S.vue);
 function entete(titre, sous, o = {}) {
   return '<header class="haut"><div class="ligne">' +
     (o.retour ? '<button class="lien" data-a="retour">‹ Retour</button>' : '<span></span>') +
     '<span>' + (o.droite || '') + '</span></div><h1>' + esc(titre) + '</h1>' +
-    (sous ? '<div class="sous">' + esc(sous) + '</div>' : '') + '</header>';
+    (sous || actualisable() ? '<div style="display:flex;justify-content:space-between;align-items:center;gap:14px"><div class="sous">' + esc(sous || '') + '</div>' +
+      (actualisable() ? '<button class="lien noprint" data-a="actualiser" style="flex:none;min-height:44px">↻ Actualiser</button>' : '') + '</div>' : '') + '</header>';
 }
 const page = (haut, corps) => haut + '<main class="contenu">' + corps + '</main>';
 const badge = (txt, cl) => '<span class="badge ' + (cl || '') + '">' + esc(txt) + '</span>';
@@ -417,6 +421,9 @@ async function demarrer(msg) {
   }
   if (profil.bloque) { await db.auth.signOut(); return ecranConnexion('Ton accès est bloqué.'); }
   S.profil = profil;
+  let actu = null; try { actu = JSON.parse(sessionStorage.getItem('actu')); sessionStorage.removeItem('actu'); } catch (e) { /* rien à reprendre */ }
+  if (actu && actu.u !== profil.id) actu = null;
+  if (actu && actu.m) S.mode = actu.m;
   S.bienvenueVue = !!(session.user.user_metadata || {}).bienvenue;
   ecouterCommande();
   try { await chargerRestos(); } catch (e) { return ecranConnexion('Erreur : ' + e.message); }
@@ -438,6 +445,7 @@ async function demarrer(msg) {
   suivrePush();
   if (rs && cadeau) return aller('cadeaux', { code: cadeau });
   if (rs && ['temperatures', 'badge', 'huile', 'nettoyage', 'commande'].includes(q.get('v'))) return aller(q.get('v'));
+  if (actu && V[actu.v] && !rs && !cadeau) return aller(actu.v, actu.p);
   await ouvrirAccueil();
   if (cadeau) alerte('Autre établissement', 'Ce cadeau vient d’un établissement auquel tu n’as pas accès.');
 }
@@ -2172,6 +2180,8 @@ ACT['fermer-voile'] = async () => { if (S.confCb) return repondre(false); fermer
 ACT.aller = el => aller(el.dataset.v, el.dataset.s ? { s: el.dataset.s } : {});
 ACT.retour = () => { const r = RETOUR[S.vue]; return typeof r === 'function' ? r() : aller(r || 'accueil'); };
 ACT.rafraichir = () => rendre(false);
+// recharge toute l'application (nouvelle version comprise), puis revient à la même page
+ACT.actualiser = el => { el.disabled = true; el.textContent = 'Actualisation'; try { sessionStorage.setItem('actu', JSON.stringify({ v: S.vue, p: S.p || {}, m: S.mode || '', u: S.profil.id })); } catch (e) { /* on revient à l'accueil */ } location.reload(); };
 ACT.changer = () => modal('<h2>Choisir un établissement</h2>' + S.restos.map(r =>
   '<button class="btn ' + (r.id === S.rid ? '' : 'clair') + '" data-a="choisir-resto" data-id="' + r.id + '" ' + (r.bloque && !estSuper() ? 'disabled' : '') + '>' +
   esc(r.nom) + (r.ville ? ' · ' + esc(r.ville) : '') + (r.bloque ? ' (bloqué)' : '') + '</button>').join('') + '<button class="btn clair" data-a="fermer">Annuler</button>');

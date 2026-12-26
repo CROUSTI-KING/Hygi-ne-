@@ -21,7 +21,7 @@
 <header class="haut"><div>
   <div class="ligne"><span class="marque"><img src="../icon-192.png" alt=""><span>CROUSTI-KING</span></span><button class="lien" id="sortir" hidden>Se déconnecter</button></div>
   <div class="ligne"><h1 id="titre">Surveillance</h1><button class="lien retour" id="retour" hidden>‹ Retour</button></div>
-  <p class="sous" id="sous">Les caisses de tes restaurants</p>
+  <div class="ligne"><p class="sous" id="sous">Les caisses de tes restaurants</p><button class="lien retour" id="act">↻ Actualiser</button></div>
 </div></header>
 <main class="contenu" id="app"><p class="charge">Chargement</p></main>
 <dialog id="fen"></dialog>
@@ -49,6 +49,8 @@ const ok = r => { if (r.error) throw r.error; return r.data; };
 function entete(titre, sous, retour) { $('titre').textContent = titre; $('sous').textContent = sous; $('retour').hidden = !retour; }
 function aller(ecran, resto) { S.ecran = ecran; S.resto = resto || null; $('retour').hidden = ecran === 'accueil'; try { history.replaceState(null, '', location.pathname + (S.resto ? '#' + S.resto : '')); } catch {} scrollTo(0, 0); afficher(); }
 $('retour').onclick = () => aller('accueil');
+// Recharge tout le site, puis revient au même écran et à la même journée
+$('act').onclick = () => { $('act').disabled = true; $('act').textContent = 'Actualisation'; try { sessionStorage.setItem('surv_ecran', JSON.stringify([S.ecran, S.jour, S.jour === service()])); } catch {} location.reload(); };
 $('sortir').onclick = async () => { await db.auth.signOut({ scope: 'local' }); connexion(); };
 
 function connexion(msg) {
@@ -67,6 +69,7 @@ async function demarrer() {
   try {
     const { data } = await db.auth.getSession(); if (!data.session) return connexion();
     S.moi = data.session.user.id; S.sup = !!ok(await db.rpc('est_super')); S.resto = /^#[0-9a-f-]{36}$/.test(location.hash) ? location.hash.slice(1) : null; S.ecran = S.resto ? 'etab' : 'accueil';
+    try { const v = JSON.parse(sessionStorage.getItem('surv_ecran')); sessionStorage.removeItem('surv_ecran'); if (v) { if (v[0] === 'recap' && !S.resto) S.ecran = 'recap'; if (!v[2]) S.jour = v[1]; } } catch {}
     await charger();
     if (!S.sup && !S.restos.length) { entete('Surveillance', 'Réservé aux administrateurs'); app.innerHTML = `<div class="vide"><p>Ce compte n'est administrateur d'aucun restaurant.</p></div>`; $('sortir').hidden = false; return; }
     $('sortir').hidden = false; await afficher(); if (S.sup) menage().catch(console.error);
