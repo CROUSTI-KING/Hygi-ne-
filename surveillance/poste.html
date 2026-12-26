@@ -7,7 +7,7 @@
 <meta name="theme-color" content="#111111">
 <link rel="icon" type="image/png" href="../icon-192.png">
 <title>Caméra de caisse, CROUSTI-KING Surveillance</title>
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style.css?v=2">
 <style>
 .poste { display:grid; grid-template-columns:minmax(0,1.9fr) minmax(0,1fr); gap:18px; align-items:start; }
 #scene { position:relative; background:#111; border:2px solid var(--n); border-radius:18px; overflow:hidden; aspect-ratio:16/9; }
@@ -29,7 +29,7 @@ code { background:var(--l); padding:2px 6px; border-radius:6px; overflow-wrap:an
 <body>
 <header class="haut"><div>
   <div class="ligne"><span class="marque"><img src="../icon-192.png" alt=""><span>CROUSTI-KING Surveillance</span></span><span class="rec" id="etat" role="status">Arrêtée</span></div>
-  <h1 id="nom">Caméra de caisse</h1><p class="sous" id="ou"></p>
+  <div class="ligne"><h1 id="nom">Caméra de caisse</h1><a class="lien retour" id="retour" hidden>‹ Retour</a></div><p class="sous" id="ou"></p>
 </div></header>
 <main class="contenu">
 <div class="vide" id="refus" hidden><p>Ce lien n'est plus bon. Demande le nouveau lien au responsable.</p></div>
@@ -74,6 +74,7 @@ code { background:var(--l); padding:2px 6px; border-radius:6px; overflow-wrap:an
 const $ = id => document.getElementById(id);
 const db = supabase.createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { persistSession: false, autoRefreshToken: false, storageKey: 'surv-poste' } });
 const LIB = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.5.0', MOD = 'https://storage.googleapis.com/mediapipe-models/', RELAIS = 'http://127.0.0.1:1984';
+const venu = new URLSearchParams(location.search).get('r'); if (/^[0-9a-f-]{36}$/.test(venu || '')) { $('retour').href = './#' + venu; $('retour').hidden = false; } // ouvert depuis le site, pas sur l'ordinateur de la caisse
 const cle = location.hash.slice(1), CONF = 'surv-' + cle;
 const vue = $('vue'), g = vue.getContext('2d'), video = document.createElement('video'); video.muted = true; video.playsInline = true;
 const petit = document.createElement('canvas'), pg = petit.getContext('2d');

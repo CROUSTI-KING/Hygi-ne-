@@ -7,6 +7,8 @@ button, input, select { font-family:inherit; touch-action:manipulation; }
 button { cursor:pointer; }
 :focus-visible { outline:3px solid var(--j); outline-offset:2px; }
 .haut { background:var(--n); color:#fff; padding:calc(12px + env(safe-area-inset-top)) 18px 18px; border-bottom:5px solid var(--j); }
+/* En défilant, le titre et le bouton Retour restent en haut */
+.haut { position:sticky; top:-56px; z-index:5; }
 .haut > div, .contenu { max-width:1080px; margin:0 auto; }
 .contenu { padding:18px 18px calc(48px + env(safe-area-inset-bottom)); }
 .haut .ligne { display:flex; justify-content:space-between; align-items:center; min-height:34px; gap:12px; }
@@ -15,6 +17,8 @@ button { cursor:pointer; }
 .marque { display:flex; align-items:center; gap:12px; font-weight:800; }
 .marque img { width:44px; height:44px; border-radius:50%; }
 .lien { background:none; border:0; color:var(--j); font-weight:700; font-size:17px; padding:6px 0; }
+a.lien { text-decoration:none; }
+.retour { flex:none; white-space:nowrap; min-height:44px; display:inline-flex; align-items:center; padding:6px 0 6px 14px; }
 .rec { display:inline-flex; align-items:center; gap:8px; font-weight:800; }
 .rec::before { content:''; flex:none; width:12px; height:12px; border-radius:50%; background:#8a8a8a; }
 .rec.on::before { background:var(--rouge); animation:pouls 1.6s infinite; }
