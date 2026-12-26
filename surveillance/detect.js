@@ -75,11 +75,29 @@ function createDetector() {
 const ecartRVB = (a, b, i, o) => Math.hypot(a[i] - b[i] - (o ? o[0] : 0), a[i + 1] - b[i + 1] - (o ? o[1] : 0), a[i + 2] - b[i + 2] - (o ? o[2] : 0));
 function casesUtiles(ferme, ouvert) { const l = []; for (let i = 0; i < ferme.length; i += 3) if (ecartRVB(ferme, ouvert, i) >= 45) l.push(i); return l; }
 const tiroirLisible = (ferme, ouvert) => casesUtiles(ferme, ouvert).length >= ferme.length / 3 * .06;
-function lireTiroir(cur, ferme, ouvert) {
-  const lum = [0, 1, 2].map(c => { const v = []; for (let i = 0; i < ferme.length; i += 3) if (ecartRVB(ferme, ouvert, i) < 18) v.push(cur[i + c] - ferme[i + c]); return v.length < 30 ? 0 : Math.max(-40, Math.min(40, v.sort((a, b) => a - b)[v.length >> 1])); });
-  const u = casesUtiles(ferme, ouvert); let o = 0, f = 0;
-  for (const i of u) { const a = ecartRVB(cur, ferme, i, lum), b = ecartRVB(cur, ouvert, i, lum); if (Math.min(a, b) > .6 * ecartRVB(ferme, ouvert, i)) continue; if (b < a) o++; else f++; }
-  const n = o + f; if (n < Math.max(6, u.length * .3)) return null;
-  return o / n >= .65 ? true : o / n <= .35 ? false : null;
+// cache(i) : true si une personne couvre cette case. avant : la même zone il y a environ une demi-seconde.
+// Un peu ouvert suffit : dès que quelques cases ne ressemblent plus au tiroir fermé, et que ce n'est ni un bras ni un mouvement.
+function lireTiroir(cur, ferme, ouvert, cache, avant) {
+  const lum = [0, 1, 2].map(c => { const v = []; for (let i = 0; i < ferme.length; i += 3) if (!cache?.(i / 3) && ecartRVB(ferme, ouvert, i) < 18) v.push(cur[i + c] - ferme[i + c]); return v.length < 30 ? 0 : Math.max(-40, Math.min(40, v.sort((a, b) => a - b)[v.length >> 1])); });
+  const u = casesUtiles(ferme, ouvert); let vues = 0, change = 0, grand = 0, fixe = 0;
+  for (const i of u) {
+    if (cache?.(i / 3)) continue; vues++;
+    const D = ecartRVB(ferme, ouvert, i); if (ecartRVB(cur, ferme, i, lum) < Math.max(38, .4 * D)) continue;
+    change++; if (ecartRVB(cur, ouvert, i, lum) < .45 * D) grand++; if (avant && ecartRVB(cur, avant, i) < 25) fixe++;
+  }
+  if (vues < Math.max(6, u.length * .3)) return null;
+  if (grand >= vues * .4 || fixe >= Math.max(5, vues * .07)) return true;
+  return change <= Math.max(3, vues * .04) ? false : null;
 }
-if (typeof module !== 'undefined') module.exports = { createDetector, lireTiroir, tiroirLisible };
+// Cases de la zone couvertes par une personne : tête, buste, bras et mains, un peu élargis
+function couvert(poses, z, asp, n) {
+  const traits = [];
+  for (const p of poses) {
+    const t = Math.hypot((p[11].x + p[12].x - p[23].x - p[24].x) / 2 * asp, (p[11].y + p[12].y - p[23].y - p[24].y) / 2), l = (a, b, r) => traits.push([a.x * asp, a.y, b.x * asp, b.y, r * t]);
+    for (const [e, c, w, d] of [[11, 13, 15, 19], [12, 14, 16, 20]]) { l(p[e], p[c], .2); l(p[c], p[w], .2); l(p[w], { x: p[d].x * 1.6 - p[w].x * .6, y: p[d].y * 1.6 - p[w].y * .6 }, .2); }
+    l(p[11], p[24], .35); l(p[12], p[23], .35); l(p[0], p[0], .35);
+  }
+  return i => { const x = (z.x + (i % n + .5) / n * z.w) * asp, y = z.y + ((i / n | 0) + .5) / n * z.h;
+    return traits.some(([a, b, c, d, r]) => { const X = c - a, Y = d - b, k = Math.max(0, Math.min(1, ((x - a) * X + (y - b) * Y) / (X * X + Y * Y || 1))); return Math.hypot(x - a - k * X, y - b - k * Y) < r; }); };
+}
+if (typeof module !== 'undefined') module.exports = { createDetector, lireTiroir, tiroirLisible, couvert };

@@ -70,7 +70,7 @@ code { background:var(--l); padding:2px 6px; border-radius:6px; overflow-wrap:an
  <p class="gris" style="margin-top:12px">Si Chrome demande l'accès au réseau local ou aux applications de cet appareil, accepte.</p>
  <p class="erreur" id="err" role="alert"></p><button class="btn">Relier et démarrer</button><button type="button" class="btn clair" id="non">Annuler</button></form>
 </dialog>
-<script src="detect.js?v=4"></script>
+<script src="detect.js?v=5"></script>
 <script type="module">
 const $ = id => document.getElementById(id);
 const db = supabase.createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { persistSession: false, autoRefreshToken: false, storageKey: 'surv-poste' } });
@@ -83,12 +83,13 @@ const petit = document.createElement('canvas'), pg = petit.getContext('2d'), vu 
 const enJpeg = (c, q) => new Promise(ok => c.toBlob(ok, 'image/jpeg', q));
 // Tiroir : deux images de référence de la zone de la caisse, gardées sur cet ordinateur
 const N = 24, tir = document.createElement('canvas'), tg = tir.getContext('2d', { willReadFrequently: true }); tir.width = tir.height = N; tg.imageSmoothingQuality = 'high';
-let tiroir = null, suite2 = { v: null, n: 0 }, sur = 0, appris = null, apprend = 0;
+let tiroir = null, suite2 = { v: null, n: 0 }, sur = 0, appris = null, apprend = 0, passe = [], corps = [];
 const memeZone = (a, b) => a && b && ['x', 'y', 'w', 'h'].every(k => Math.abs(a[k] - b[k]) < .0002);
 function prendreTiroir() { const W = video.videoWidth, H = video.videoHeight; tg.drawImage(video, zone.x * W, zone.y * H, zone.w * W, zone.h * H, 0, 0, N, N); const d = tg.getImageData(0, 0, N, N).data, r = []; for (let i = 0; i < d.length; i += 4) r.push(d[i], d[i + 1], d[i + 2]); return r; }
 function voirTiroir() {
-  appris = zone && mode === 'direct' && memeZone(conf.tiroir?.z, zone) ? conf.tiroir : null; if (!appris) { tiroir = null; return; }
-  const v = lireTiroir(prendreTiroir(), appris.f, appris.o), t = performance.now();
+  appris = zone && mode === 'direct' && memeZone(conf.tiroir?.z, zone) ? conf.tiroir : null; if (!appris) { tiroir = null; passe = []; return; }
+  const t = performance.now(), cur = prendreTiroir(); passe = passe.filter(x => t - x.t < 2500); const avant = passe.filter(x => t - x.t >= 450).pop()?.cur; passe.push({ t, cur });
+  const v = lireTiroir(cur, appris.f, appris.o, corps.length ? couvert(corps, zone, video.videoWidth / video.videoHeight, N) : null, avant);
   if (v === null) { if (t - sur > 600000) tiroir = null; return; } // caché depuis 10 minutes : on ne sait plus, donc on alerte comme avant
   sur = t; suite2 = v === suite2.v ? { v, n: suite2.n + 1 } : { v, n: 1 }; if (suite2.n >= 2 || tiroir === null) tiroir = v;
 }
@@ -170,7 +171,7 @@ function taille() {
 async function image(at) {
   const W = video.videoWidth, H = video.videoHeight; if (!W) return; taille();
   stamp = Math.max(stamp + 1, Math.round(performance.now()));
-  voirTiroir(); vg.drawImage(video, 0, 0, vu.width, vu.height); const r = pose.detectForVideo(vu, stamp), res = det.step(r.landmarks, at, W / H, { sens: $('sens').value, zone, client, closed, tiroir: tiroir ?? undefined }); r.close?.();
+  voirTiroir(); vg.drawImage(video, 0, 0, vu.width, vu.height); const r = pose.detectForVideo(vu, stamp); corps = r.landmarks; const res = det.step(r.landmarks, at, W / H, { sens: $('sens').value, zone, client, closed, tiroir: tiroir ?? undefined }); r.close?.();
   mains = res.hands; if (!document.hidden) dessiner(); if (at <= depuis) res.alert = null;
   let f = null;
   if (res.alert || at - garde2 >= PAS || at < garde2) {
