@@ -117,6 +117,7 @@ async function apprendre() {
     retenir({ tiroir: { z, f, o } }); tiroir = true; sur = performance.now(); suite2 = { v: true, n: 2 }; dire('Tiroir appris. Ferme-le : l\'image doit indiquer « Tiroir fermé ».');
   } finally { if (moi === apprend) { apprend++; zones(); } }
 }
+const DEPART = Date.now() - performance.now(); // heure qui ne saute pas quand Windows règle son horloge
 const TICK = 125, AVANT = 5000, APRES = 4000, det = createDetector();
 let cam = null, zone = null, client = null, pose = null, main = null, toCPU = null, flux = null, pc = null, mode = null, tour = 0, stamp = 0, cadence = 100, lent = false;
 let lancer = null, anneau = [], attente = null, mains = [], occupe = false, trace = null, glisse = null, depart = null, dernier = { t: 0, at: 0 }, relance = false;
@@ -132,25 +133,36 @@ addEventListener('hashchange', () => location.reload());
 const base = new Promise((ok, no) => { const r = indexedDB.open('surv-envois', 1); r.onupgradeneeded = () => r.result.createObjectStore('envois', { keyPath: 'id' }); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
 base.catch(() => {});
 const tx = async (m, f) => { const b = await base; return new Promise((ok, no) => { const t = b.transaction('envois', m), r = f(t.objectStore('envois')); t.oncomplete = () => ok(r.result); t.onerror = t.onabort = () => no(t.error); }); };
+// Un extrait doit tenir dans 8 Mo : s'il est trop lourd, on garde moins d'images, réparties sur toute la durée
+const LOURD = 7.5e6;
+function emballer(l) {
+  const total = l.reduce((a, x) => a + x.b.byteLength, 0); if (total > LOURD) { const n = Math.max(1, Math.floor(l.length * LOURD / total * .95)); l = Array.from({ length: n }, (_, k) => l[Math.floor(k * l.length / n)]); }
+  const tete = new TextEncoder().encode(JSON.stringify(l.map(x => [x.t, x.b.byteLength]))), n = new Uint8Array(4); new DataView(n.buffer).setUint32(0, tete.length); return new Blob([n, tete, ...l.map(x => x.b)]);
+}
+async function alleger(bin) {
+  for (let k = 0; bin.size > 8e6 && k < 4; k++) { const buf = await bin.arrayBuffer(), n = new DataView(buf).getUint32(0); let o = 4 + n; bin = emballer(JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 4, n))).map(([t, l]) => { const x = { t, b: buf.slice(o, o + l) }; o += l; return x; })); }
+  return bin;
+}
 let envoi = null;
 function envoyer() { return envoi ??= (async () => {
+  let tout = true;
   for (const id of await tx('readonly', s => s.getAllKeys())) {
     const x = await tx('readonly', s => s.get(id)), put = async (ext, b, type) => { const { error } = await db.storage.from('surveillance').upload(`${x.cle}/${id}.${ext}`, b, { contentType: type, cacheControl: '3600' }); if (error && !/exist|duplicate/i.test(error.message)) throw error; };
     try {
-      await put('jpg', x.vignette, 'image/jpeg'); await put('bin', x.bin, 'application/octet-stream');
+      await put('jpg', x.vignette, 'image/jpeg'); await put('bin', await alleger(x.bin), 'application/octet-stream');
       const { error } = await db.rpc('surv_poste_extrait', { p_cle: x.cle, p_id: id, p_genre: x.genre, p_pris_le: x.pris_le, p_position: x.position, p_fichier: x.fichier }); if (error) throw error;
       await tx('readwrite', s => s.delete(id));
-    } catch (e) { console.error(e); if (/security|policy|unauthorized/i.test(e.message) && x.cle !== cle) await tx('readwrite', s => s.delete(id)); else return false; }
+    } catch (e) { console.error(e); if (/security|policy|unauthorized/i.test(e.message) && x.cle !== cle) await tx('readwrite', s => s.delete(id)); else tout = false; } // un extrait qui ne passe pas ne bloque pas les autres
   }
-  return true;
+  return tout;
 })().catch(e => { console.error(e); return false; }).finally(() => { envoi = null; }); }
 let garde = Promise.resolve();
 function finir() {
   if (!attente) return; const a = attente, f = mode === 'video'; attente = null; depots++;
   garde = garde.then(async () => {
-    const bufs = await Promise.all(a.images.map(i => i.blob.arrayBuffer())), tete = new TextEncoder().encode(JSON.stringify(a.images.map((i, k) => [i.t, bufs[k].byteLength]))), n = new Uint8Array(4); new DataView(n.buffer).setUint32(0, tete.length);
-    await tx('readwrite', s => s.put({ id: crypto.randomUUID(), cle, genre: a.genre, pris_le: new Date(f ? Date.now() : a.t).toISOString(), position: f ? a.t : null, fichier: f ? a.fichier : null, vignette: a.image.blob, bin: new Blob([n, tete, ...bufs]) })); depots--;
-    if (!await envoyer() && !await envoyer()) dire('Internet ne répond pas. L\'extrait est gardé ici et partira tout seul.', true);
+    const l = a.images.filter(i => i.t >= a.t - AVANT - 500 && i.t <= a.t + APRES + 500), bin = emballer(await Promise.all((l.length ? l : a.images.slice(-40)).map(async i => ({ t: i.t, b: await i.blob.arrayBuffer() }))));
+    await tx('readwrite', s => s.put({ id: crypto.randomUUID(), cle, genre: a.genre, pris_le: new Date(f ? Date.now() : a.le).toISOString(), position: f ? a.t : null, fichier: f ? a.fichier : null, vignette: a.image.blob, bin })); depots--;
+    if (!await envoyer() && !await envoyer()) dire('Un extrait n\'est pas encore parti. Il est gardé ici, nouvel essai chaque minute.', true);
   }).catch(e => { depots = 0; console.error(e); dire('Un extrait n\'a pas pu être gardé sur cet ordinateur.', true); });
 }
 
@@ -190,13 +202,13 @@ async function image(at) {
     garde2 = at; pg.drawImage(video, 0, 0, petit.width, petit.height); if (res.alert && !attente) nette.getContext('2d').drawImage(video, 0, 0, nette.width, nette.height);
     f = { t: at, blob: await enJpeg(petit, .66) }; anneau.push(f); while (anneau.length && at - anneau[0].t > AVANT) anneau.shift();
   }
-  if (attente) { if (f) attente.images.push(f); if (at - attente.t >= APRES) finir(); }
-  if (res.alert && !attente) { attente = { t: at, genre: res.alert, images: anneau.slice(), image: { t: at, blob: await enJpeg(nette, .82) }, fichier: filmNom }; if (mode === 'direct') angles?.postMessage({ cle, lieu: lieu(), t: at }); }
+  if (attente) { if (f) attente.images.push(f); if (at - attente.t >= APRES || at < attente.t - 1000 || attente.images.length > 150) finir(); }
+  if (res.alert && !attente) { const le = Date.now(); attente = { t: at, le, genre: res.alert, images: anneau.slice(), image: { t: at, blob: await enJpeg(nette, .82) }, fichier: filmNom }; if (mode === 'direct') angles?.postMessage({ cle, lieu: lieu(), t: le }); }
   else if (res.alert === 'poche' || res.alert && attente.genre === 'angle') attente.genre = res.alert;
 }
 // Quand une caméra voit un geste, les autres onglets du même restaurant gardent le même moment
 const lieu = () => cam.restaurant + '|' + cam.ville, angles = 'BroadcastChannel' in window ? new BroadcastChannel('surv-angles') : null;
-if (angles) angles.onmessage = ({ data: m }) => { if (mode === 'direct' && !attente && anneau.length && m.cle !== cle && m.lieu === lieu()) attente = { t: m.t, genre: 'angle', images: anneau.slice(), image: anneau[anneau.length - 1], fichier: null }; };
+if (angles) angles.onmessage = ({ data: m }) => { if (mode === 'direct' && !attente && anneau.length && m.cle !== cle && m.lieu === lieu()) attente = { t: anneau[anneau.length - 1].t, le: m.t, genre: 'angle', images: anneau.slice(), image: anneau[anneau.length - 1], fichier: null }; };
 function dessiner() {
   const W = vue.width, H = vue.height, u = W / 640; if (video.readyState > 1) g.drawImage(video, 0, 0, W, H);
   for (const [z, n] of [[trace === 'caisse' && glisse || zone, tiroir === null ? 'Caisse' : tiroir ? 'Tiroir ouvert' : 'Tiroir fermé'], [trace === 'client' && glisse || client, 'Client']]) if (z) { g.lineWidth = 3 * u; g.strokeStyle = '#FFC400'; g.setLineDash(n === 'Client' ? [8 * u, 6 * u] : []); g.strokeRect(z.x * W, z.y * H, z.w * W, z.h * H); g.setLineDash([]); g.font = `700 ${14 * u}px Helvetica,Arial,sans-serif`; const l = g.measureText(n).width + 12 * u, y = Math.max(0, z.y * H - 21 * u); g.fillStyle = '#FFC400'; g.fillRect(z.x * W - 1.5 * u, y, l, 21 * u); g.fillStyle = '#111'; g.fillText(n, z.x * W + 5 * u, y + 15 * u); }
@@ -208,7 +220,7 @@ horloge.onmessage = async () => {
   if (mode !== 'direct' || occupe) return; occupe = true; const moi = tour, t0 = performance.now();
   try {
     if (video.currentTime !== dernier.t) dernier = { t: video.currentTime, at: t0 }; else if (t0 - dernier.at > 15000) { occupe = false; return reprendre(); }
-    await image(Date.now()); cadence = cadence * .9 + (performance.now() - t0) * .1;
+    await image(Math.round(DEPART + performance.now())); cadence = cadence * .9 + (performance.now() - t0) * .1;
     if (moi === tour && cadence > 250 && toCPU) { const f = toCPU; toCPU = null; const q = await f(); pose.close(); pose = q; cadence = 100; }
     else if (cadence > 450 && !lent) { lent = true; dire('Cet ordinateur est lent : des gestes rapides peuvent passer. Ferme les autres programmes.', true); }
   } catch (e) { console.error(e); if (moi === tour) { arreter(); dire('L\'analyse s\'est arrêtée. Redémarre la surveillance.', true); } }
