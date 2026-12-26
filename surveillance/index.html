@@ -36,7 +36,9 @@ const jourDe = t => { const d = new Date(t); return `${d.getFullYear()}-${p2(d.g
 // Le service finit après minuit : la journée va de 6 h à 6 h le lendemain
 const service = () => jourDe(Date.now() - 6 * 36e5);
 const bornes = j => { const [a, m, d] = j.split('-').map(Number); return [new Date(a, m - 1, d, 6).toISOString(), new Date(a, m - 1, d + 1, 6).toISOString()]; };
-const S = { ecran: 'accueil', resto: null, jour: service(), restos: [], cams: [], nb: {} };
+const S = { ecran: 'accueil', resto: null, jour: service(), restos: [], cams: [], nb: {}, sup: false, moi: null, vue: 'super' };
+try { if (localStorage.getItem('surv_vue') === 'admin') S.vue = 'admin'; } catch {}
+const tout = () => S.sup && S.vue === 'super';
 const marche = c => c.en_marche && c.vu_le && Date.now() - new Date(c.vu_le) < 150000;
 const nomR = r => r ? r.nom + ', ' + r.ville : '';
 const pl = (n, m) => n + ' ' + m + (n > 1 ? 's' : '');
@@ -49,7 +51,7 @@ $('retour').onclick = () => aller('accueil');
 $('sortir').onclick = async () => { await db.auth.signOut({ scope: 'local' }); connexion(); };
 
 function connexion(msg) {
-  $('sortir').hidden = true; entete('Surveillance', 'Réservé au responsable');
+  $('sortir').hidden = true; entete('Surveillance', 'Réservé aux administrateurs');
   app.innerHTML = `<form class="etroit" id="cx"><p>Connecte-toi avec le même compte que dans l'application CROUSTI-KING.</p>
     <label for="mail">E-mail</label><input id="mail" type="email" autocomplete="username" required>
     <label for="mdp">Mot de passe</label><input id="mdp" type="password" autocomplete="current-password" required>
@@ -63,8 +65,10 @@ function connexion(msg) {
 async function demarrer() {
   try {
     const { data } = await db.auth.getSession(); if (!data.session) return connexion();
-    if (!ok(await db.rpc('est_super'))) { entete('Surveillance', 'Réservé au responsable'); app.innerHTML = `<div class="vide"><p>Ce compte n'a pas accès à la surveillance.</p></div>`; $('sortir').hidden = false; return; }
-    $('sortir').hidden = false; await afficher(); menage().catch(console.error);
+    S.moi = data.session.user.id; S.sup = !!ok(await db.rpc('est_super')); S.ecran = 'accueil'; S.resto = null;
+    await charger();
+    if (!S.sup && !S.restos.length) { entete('Surveillance', 'Réservé aux administrateurs'); app.innerHTML = `<div class="vide"><p>Ce compte n'est administrateur d'aucun restaurant.</p></div>`; $('sortir').hidden = false; return; }
+    $('sortir').hidden = false; await afficher(); if (S.sup) menage().catch(console.error);
   } catch (e) { panne(e); }
 }
 async function effacer(l) { for (let i = 0; i < l.length; i += 50) { const m = l.slice(i, i + 50); ok(await db.storage.from('surveillance').remove(m.flatMap(x => [x.chemin + '.jpg', x.chemin + '.bin']))); ok(await db.from('surv_extraits').delete().in('id', m.map(x => x.id))); } }
@@ -74,22 +78,25 @@ function panne(e) { console.error(e); app.innerHTML = '<div class="vide"><p>Les 
 
 async function charger() {
   const [a, b] = bornes(service());
-  const [r, c, x] = await Promise.all([db.from('restaurants').select('id,nom,ville,archive').order('nom'), db.from('surv_cameras').select('*').order('cree_le'), db.from('surv_extraits').select('camera_id').gte('pris_le', a).lt('pris_le', b)]);
-  S.restos = ok(r).filter(x => !x.archive); S.cams = ok(c); S.nb = {}; for (const e of ok(x)) S.nb[e.camera_id] = (S.nb[e.camera_id] || 0) + 1;
+  const [r, c, x, m] = await Promise.all([db.from('restaurants').select('id,nom,ville,archive').order('nom'), db.from('surv_cameras').select('*').order('cree_le'), db.from('surv_extraits').select('camera_id').gte('pris_le', a).lt('pris_le', b), db.from('acces_restaurants').select('restaurant_id').eq('profil_id', S.moi).eq('role', 'admin')]);
+  const miens = new Set(ok(m).map(a => a.restaurant_id));
+  S.restos = ok(r).filter(x => !x.archive && (tout() || miens.has(x.id))); const vus = new Set(S.restos.map(x => x.id)); S.cams = ok(c).filter(c => vus.has(c.restaurant_id));
+  const ids = new Set(S.cams.map(c => c.id)); S.nb = {}; for (const e of ok(x)) if (ids.has(e.camera_id)) S.nb[e.camera_id] = (S.nb[e.camera_id] || 0) + 1;
 }
 let tour = 0;
 async function afficher() { const t = ++tour; try { await charger(); if (t !== tour) return; S.ecran === 'accueil' ? accueil() : S.ecran === 'recap' ? await recap(t) : await etab(t); } catch (e) { if (t === tour) panne(e); } }
 
 function accueil() {
-  entete('Surveillance', 'Les caisses de tes restaurants');
+  entete('Surveillance', tout() ? 'Tous les restaurants' : 'Les caisses de tes restaurants');
   const total = Object.values(S.nb).reduce((a, b) => a + b, 0), on = S.cams.filter(marche).length;
   const camsDe = r => S.cams.filter(c => c.restaurant_id === r.id), tri = [...S.restos].sort((a, b) => camsDe(b).length - camsDe(a).length);
-  app.innerHTML = `<button class="carte resume" id="r"><span class="grand">${total}</span><span class="pousse"><b>${total ? 'À regarder ce soir' : 'Rien à signaler'}</b>${total > 1 ? 'extraits' : 'extrait'} depuis 6 h</span></button>
+  app.innerHTML = `${S.sup ? `<div class="chips" role="group" aria-label="Vue" style="margin-bottom:14px">${[['super', 'Super admin'], ['admin', 'Admin']].map(([k, n]) => `<button class="chip" data-vue="${k}" aria-pressed="${S.vue === k}">${n}</button>`).join('')}</div>` : ''}<button class="carte resume" id="r"><span class="grand">${total}</span><span class="pousse"><b>${total ? 'À regarder ce soir' : 'Rien à signaler'}</b>${total > 1 ? 'extraits' : 'extrait'} depuis 6 h</span></button>
     <p class="rec ${on ? 'on' : ''}" style="margin:14px 0 0">${S.cams.length ? (on ? pl(on, 'caméra') + ' en marche sur ' + S.cams.length : 'Aucune caméra en marche') : 'Aucune caméra installée'}</p>
-    <h2>Choisis l'établissement</h2><div class="grille">${tri.map(r => { const c = camsDe(r), n = c.reduce((a, x) => a + (S.nb[x.id] || 0), 0), m = c.filter(marche).length;
+    <h2>Choisis l'établissement</h2>${tri.length ? '' : '<div class="vide"><p>Tu n\'es administrateur d\'aucun restaurant.</p></div>'}<div class="grille">${tri.map(r => { const c = camsDe(r), n = c.reduce((a, x) => a + (S.nb[x.id] || 0), 0), m = c.filter(marche).length;
       return `<button class="carte" data-r="${r.id}"><span class="ico">${CAM}</span><span class="pousse"><b>${esc(r.nom)}</b><span class="gris">${esc(r.ville)}</span><br>${c.length ? `<span class="rec ${m ? 'on' : ''}">${m ? m + ' en marche sur ' + c.length : pl(c.length, 'caméra') + ' à l\'arrêt'}</span>` : '<span class="gris">Ajouter une caméra</span>'}</span>${n ? `<span class="pastille" aria-label="${pl(n, 'extrait')}">${n}</span>` : ''}</button>`; }).join('')}</div>
     <h2>Avant de filmer</h2><p>Préviens chaque employé par écrit et mets une affiche visible. Vise surtout la caisse, pas le visage. Un extrait n'est pas une preuve : compare toujours avec la caisse et le monnayeur.</p>
-    <p class="gris">Quand tu ouvres ce site, les extraits de plus de 30 jours se suppriment, sauf ceux que tu gardes. <a href="https://cnil.fr/fr/la-videosurveillance-videoprotection-au-travail" style="color:inherit">Règles de la CNIL</a></p>`;
+    <p class="gris">${S.sup ? 'Quand tu ouvres ce site, les' : 'Les'} extraits de plus de 30 jours se suppriment, sauf ceux qui sont gardés. <a href="https://cnil.fr/fr/la-videosurveillance-videoprotection-au-travail" style="color:inherit">Règles de la CNIL</a></p>`;
+  app.querySelectorAll('[data-vue]').forEach(b => b.onclick = () => { S.vue = b.dataset.vue; try { localStorage.setItem('surv_vue', S.vue); } catch {} afficher(); });
   $('r').onclick = () => { S.jour = service(); aller('recap'); };
   app.querySelectorAll('[data-r]').forEach(b => b.onclick = () => { S.jour = service(); aller('etab', b.dataset.r); });
 }
@@ -103,7 +110,7 @@ async function extraits(cams) {
 const blocJour = () => `<div style="max-width:240px"><label for="jour">Journée</label><input type="date" id="jour" value="${S.jour}" max="${service()}"></div>`;
 const blocExtraits = (l, resto) => l.length ? `<div class="grille" style="margin-top:14px">${l.map((x, i) => { const c = S.cams.find(c => c.id === x.camera_id), s = Math.round((x.position_ms || 0) / 1000);
   return `<article class="carte extrait"><button class="vue" data-v="${i}" aria-label="Voir l'extrait"><img src="${esc(x.img)}" alt="" loading="lazy"></button><div class="bas"><b>${x.position_ms == null ? new Date(x.pris_le).toLocaleTimeString('fr-FR') : 'À ' + Math.floor(s / 60) + ' min ' + p2(s % 60) + ' s de la vidéo'}</b><span class="genre">${x.genre === 'main' ? 'Main restée fermée après la caisse' : 'Main vers la poche'}</span><br><span class="gris">${resto ? esc(nomR(S.restos.find(r => r.id === c.restaurant_id))) + '<br>' : ''}${esc(c.nom)}${x.fichier ? ', vidéo ' + esc(x.fichier) : ''}</span>
-  <div class="rang">${x.garde ? '<span class="garde">Gardé</span>' : ''}<button class="mini" data-g="${i}">${x.garde ? 'Ne plus garder' : 'Garder'}</button>${x.garde ? '' : `<button class="mini rouge" data-s="${i}">Supprimer</button>`}</div></div></article>`; }).join('')}</div>`
+  <div class="rang">${x.garde ? '<span class="garde">Gardé</span>' : ''}<button class="mini" data-g="${i}">${x.garde ? 'Ne plus garder' : 'Garder'}</button>${x.garde || !S.sup ? '' : `<button class="mini rouge" data-s="${i}">Supprimer</button>`}</div></div></article>`; }).join('')}</div>`
   : `<div class="vide" style="margin-top:14px"><p style="margin:0 auto">Aucun extrait pour cette journée.</p></div>`;
 function brancher(l) {
   $('jour').onchange = e => { if (e.target.value) { S.jour = e.target.value; afficher(); } };
@@ -113,7 +120,7 @@ function brancher(l) {
   sur('s', async x => { await effacer([x]); await afficher(); });
 }
 async function recap(t) {
-  entete('Récap de la journée', 'Tous les restaurants', true);
+  entete('Récap de la journée', tout() ? 'Tous les restaurants' : 'Tes restaurants', true);
   const l = await extraits(S.cams); if (t !== tour) return;
   app.innerHTML = blocJour() + blocExtraits(l, true); brancher(l);
 }
@@ -145,7 +152,7 @@ function formulaire(r, c) {
     <div data-p="webcam"><p>Branche la webcam sur l'ordinateur de la caisse. Il n'y a rien d'autre à régler ici.</p></div>
     <p class="gris" id="mdpn" style="margin-top:12px">Le mot de passe de la caméra ne se met pas ici : tu le taperas une fois sur l'ordinateur du restaurant.</p>
     <p class="erreur" id="err" role="alert"></p><button class="btn">${c ? 'Enregistrer' : 'Ajouter'}</button><button type="button" class="btn clair" data-x>Annuler</button>
-    ${c ? '<div class="rang"><button type="button" class="mini" id="nvl">Changer le lien de la caisse</button><button type="button" class="mini rouge" id="sup">Supprimer la caméra</button></div>' : ''}</form>`);
+    ${c ? '<div class="rang"><button type="button" class="mini" id="nvl">Changer le lien de la caisse</button>' + (S.sup ? '<button type="button" class="mini rouge" id="sup">Supprimer la caméra</button>' : '') + '</div>' : ''}</form>`);
   const maj = () => { fen.querySelectorAll('[data-t]').forEach(b => b.setAttribute('aria-pressed', b.dataset.t === type)); fen.querySelectorAll('[data-p]').forEach(d => d.hidden = d.dataset.p !== type); $('mdpn').hidden = type === 'webcam'; };
   fen.querySelectorAll('[data-t]').forEach(b => b.onclick = () => { type = b.dataset.t; maj(); }); maj();
   $('fc').onsubmit = async e => {
@@ -165,7 +172,7 @@ function formulaire(r, c) {
   if (!c) return;
   $('nvl').onclick = () => { ouvrir(`<h2>Changer le lien ?</h2><p>L'ancien lien ne marchera plus. Il faudra ouvrir le nouveau sur l'ordinateur de la caisse.</p><button class="btn" id="oui">Changer le lien</button><button class="btn clair" data-x>Annuler</button>`);
     $('oui').onclick = async () => { const q = await db.from('surv_cameras').update({ cle: crypto.randomUUID(), en_marche: false }).eq('id', c.id).select().single(); if (q.error) return message('Lien non changé', 'Vérifie internet et réessaie.'); await afficher(); lienCaisse(q.data); }; };
-  $('sup').onclick = () => { ouvrir(`<h2>Supprimer ${esc(c.nom)} ?</h2><p>La caméra et tous ses extraits seront supprimés, même ceux que tu as gardés.</p><button class="btn" id="oui">Supprimer</button><button class="btn clair" data-x>Annuler</button>`);
+  if (S.sup) $('sup').onclick = () => { ouvrir(`<h2>Supprimer ${esc(c.nom)} ?</h2><p>La caméra et tous ses extraits seront supprimés, même ceux que tu as gardés.</p><button class="btn" id="oui">Supprimer</button><button class="btn clair" data-x>Annuler</button>`);
     $('oui').onclick = async e => { e.currentTarget.disabled = true; try { for (;;) { const l = ok(await db.from('surv_extraits').select('id,chemin').eq('camera_id', c.id).limit(500)); if (!l.length) break; await effacer(l); } ok(await db.from('surv_cameras').delete().eq('id', c.id)); fen.close(); afficher(); } catch (x) { console.error(x); message('Caméra non supprimée', 'Vérifie internet et réessaie.'); } }; };
 }
 function lienCaisse(c) {
