@@ -52,7 +52,7 @@ code { background:var(--l); padding:2px 6px; border-radius:6px; overflow-wrap:an
   <input type="file" id="fichier" accept="video/*"><label class="btn clair" for="fichier" id="fichierL">Analyser une vidéo enregistrée</label>
   <div id="barre" hidden><i></i></div>
   <label id="camL" for="cam" hidden>Webcam</label><select id="cam" hidden></select>
-  <label>Zones sur l'image</label><div class="rang" style="margin:0"><button class="mini" id="zc" disabled>Tracer la caisse</button><button class="mini" id="zk" disabled>Tracer le client</button><button class="mini rouge" id="zx" hidden>Effacer</button></div>
+  <label>Zones sur l'image</label><div class="rang" style="margin:0"><button class="mini" id="zc" disabled>Tracer la caisse</button><button class="mini" id="zk" disabled>Tracer le client</button><button class="mini jaune" id="zt" hidden>Apprendre le tiroir</button><button class="mini rouge" id="zx" hidden>Effacer</button></div>
   <label for="sens">Sensibilité</label><select id="sens"><option value="faible">Faible, moins d'alertes</option><option value="normale">Normale</option><option value="forte">Forte, plus d'alertes</option></select>
   <p class="gris" style="margin:12px 0 0">Sur l'image, le rond d'une main est blanc. Il devient jaune quand elle sort de la caisse, puis rouge quand elle va à la poche ou reste fermée.</p>
   <button class="mini" id="reg" style="margin-top:16px" hidden>Réglage de la caméra</button>
@@ -70,7 +70,7 @@ code { background:var(--l); padding:2px 6px; border-radius:6px; overflow-wrap:an
  <p class="gris" style="margin-top:12px">Si Chrome demande l'accès au réseau local ou aux applications de cet appareil, accepte.</p>
  <p class="erreur" id="err" role="alert"></p><button class="btn">Relier et démarrer</button><button type="button" class="btn clair" id="non">Annuler</button></form>
 </dialog>
-<script src="detect.js?v=3"></script>
+<script src="detect.js?v=4"></script>
 <script type="module">
 const $ = id => document.getElementById(id);
 const db = supabase.createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { persistSession: false, autoRefreshToken: false, storageKey: 'surv-poste' } });
@@ -81,6 +81,29 @@ const vue = $('vue'), g = vue.getContext('2d'), video = document.createElement('
 // petit : images de l'extrait. vu : image réduite donnée à la détection, pour ne pas envoyer la pleine définition à chaque passage
 const petit = document.createElement('canvas'), pg = petit.getContext('2d'), vu = document.createElement('canvas'), vg = vu.getContext('2d'), nette = document.createElement('canvas'), PAS = 180; let garde2 = -1e9;
 const enJpeg = (c, q) => new Promise(ok => c.toBlob(ok, 'image/jpeg', q));
+// Tiroir : deux images de référence de la zone de la caisse, gardées sur cet ordinateur
+const N = 24, tir = document.createElement('canvas'), tg = tir.getContext('2d', { willReadFrequently: true }); tir.width = tir.height = N; tg.imageSmoothingQuality = 'high';
+let tiroir = null, suite2 = { v: null, n: 0 }, sur = 0, appris = null, apprend = 0;
+const memeZone = (a, b) => a && b && ['x', 'y', 'w', 'h'].every(k => Math.abs(a[k] - b[k]) < .0002);
+function prendreTiroir() { const W = video.videoWidth, H = video.videoHeight; tg.drawImage(video, zone.x * W, zone.y * H, zone.w * W, zone.h * H, 0, 0, N, N); const d = tg.getImageData(0, 0, N, N).data, r = []; for (let i = 0; i < d.length; i += 4) r.push(d[i], d[i + 1], d[i + 2]); return r; }
+function voirTiroir() {
+  appris = zone && mode === 'direct' && memeZone(conf.tiroir?.z, zone) ? conf.tiroir : null; if (!appris) { tiroir = null; return; }
+  const v = lireTiroir(prendreTiroir(), appris.f, appris.o), t = performance.now();
+  if (v === null) { if (t - sur > 600000) tiroir = null; return; } // caché depuis 10 minutes : on ne sait plus, donc on alerte comme avant
+  sur = t; suite2 = v === suite2.v ? { v, n: suite2.n + 1 } : { v, n: 1 }; if (suite2.n >= 2 || tiroir === null) tiroir = v;
+}
+async function apprendre() {
+  const moi = ++apprend, z = { ...zone }, dodo = ms => new Promise(ok => setTimeout(ok, ms)), encore = () => moi === apprend && mode === 'direct' && memeZone(z, zone);
+  const moyenne = async () => { const l = []; for (let i = 0; i < 9; i++) { l.push(prendreTiroir()); await dodo(200); } return l[0].map((_, k) => l.map(x => x[k]).sort((a, b) => a - b)[4]); };
+  const attendre = async (s, txt) => { for (let i = s; i > 0; i--) { if (!encore()) return false; dire(txt + ' Photo dans ' + i + ' s.'); await dodo(1000); } return encore(); };
+  $('zt').textContent = 'Annuler';
+  try {
+    if (!await attendre(30, '1 sur 2. Ferme le tiroir et écarte-toi.')) return; const f = await moyenne();
+    if (!await attendre(30, '2 sur 2. Ouvre le tiroir en grand et écarte-toi.')) return; const o = await moyenne(); if (!encore()) return;
+    if (!tiroirLisible(f, o)) return dire('Je ne vois pas de différence entre le tiroir fermé et ouvert. Retrace la caisse autour du tiroir ouvert, puis recommence.', true);
+    retenir({ tiroir: { z, f, o } }); tiroir = true; sur = performance.now(); suite2 = { v: true, n: 2 }; dire('Tiroir appris. Ferme-le : l\'image doit indiquer « Tiroir fermé ».');
+  } finally { if (moi === apprend) { apprend++; zones(); } }
+}
 const TICK = 125, AVANT = 5000, APRES = 4000, det = createDetector();
 let cam = null, zone = null, client = null, pose = null, main = null, toCPU = null, flux = null, pc = null, mode = null, tour = 0, stamp = 0, cadence = 100, lent = false;
 let lancer = null, anneau = [], attente = null, mains = [], occupe = false, trace = null, glisse = null, depart = null, dernier = { t: 0, at: 0 }, relance = false;
@@ -147,7 +170,7 @@ function taille() {
 async function image(at) {
   const W = video.videoWidth, H = video.videoHeight; if (!W) return; taille();
   stamp = Math.max(stamp + 1, Math.round(performance.now()));
-  vg.drawImage(video, 0, 0, vu.width, vu.height); const r = pose.detectForVideo(vu, stamp), res = det.step(r.landmarks, at, W / H, { sens: $('sens').value, zone, client, closed }); r.close?.();
+  voirTiroir(); vg.drawImage(video, 0, 0, vu.width, vu.height); const r = pose.detectForVideo(vu, stamp), res = det.step(r.landmarks, at, W / H, { sens: $('sens').value, zone, client, closed, tiroir: tiroir ?? undefined }); r.close?.();
   mains = res.hands; if (!document.hidden) dessiner(); if (at <= depuis) res.alert = null;
   let f = null;
   if (res.alert || at - garde2 >= PAS || at < garde2) {
@@ -163,7 +186,7 @@ const lieu = () => cam.restaurant + '|' + cam.ville, angles = 'BroadcastChannel'
 if (angles) angles.onmessage = ({ data: m }) => { if (mode === 'direct' && !attente && anneau.length && m.cle !== cle && m.lieu === lieu()) attente = { t: m.t, genre: 'angle', images: anneau.slice(), image: anneau[anneau.length - 1], fichier: null }; };
 function dessiner() {
   const W = vue.width, H = vue.height, u = W / 640; if (video.readyState > 1) g.drawImage(video, 0, 0, W, H);
-  for (const [z, n] of [[trace === 'caisse' && glisse || zone, 'Caisse'], [trace === 'client' && glisse || client, 'Client']]) if (z) { g.lineWidth = 3 * u; g.strokeStyle = '#FFC400'; g.setLineDash(n === 'Client' ? [8 * u, 6 * u] : []); g.strokeRect(z.x * W, z.y * H, z.w * W, z.h * H); g.setLineDash([]); g.font = `700 ${14 * u}px Helvetica,Arial,sans-serif`; const l = g.measureText(n).width + 12 * u, y = Math.max(0, z.y * H - 21 * u); g.fillStyle = '#FFC400'; g.fillRect(z.x * W - 1.5 * u, y, l, 21 * u); g.fillStyle = '#111'; g.fillText(n, z.x * W + 5 * u, y + 15 * u); }
+  for (const [z, n] of [[trace === 'caisse' && glisse || zone, tiroir === null ? 'Caisse' : tiroir ? 'Tiroir ouvert' : 'Tiroir fermé'], [trace === 'client' && glisse || client, 'Client']]) if (z) { g.lineWidth = 3 * u; g.strokeStyle = '#FFC400'; g.setLineDash(n === 'Client' ? [8 * u, 6 * u] : []); g.strokeRect(z.x * W, z.y * H, z.w * W, z.h * H); g.setLineDash([]); g.font = `700 ${14 * u}px Helvetica,Arial,sans-serif`; const l = g.measureText(n).width + 12 * u, y = Math.max(0, z.y * H - 21 * u); g.fillStyle = '#FFC400'; g.fillRect(z.x * W - 1.5 * u, y, l, 21 * u); g.fillStyle = '#111'; g.fillText(n, z.x * W + 5 * u, y + 15 * u); }
   for (const h of mains) { const a = h.pocket || h.held; g.beginPath(); g.arc(h.x * W, h.y * H, (a ? 20 : 8) * u, 0, 7); g.lineWidth = (a || h.till ? 5 : 2) * u; g.strokeStyle = a ? '#d32f2f' : h.till ? '#FFC400' : '#fff'; g.stroke(); }
 }
 // Horloge dans un worker : les onglets cachés ralentissent les minuteries normales
@@ -295,10 +318,11 @@ async function reprendreFilm() {
 }
 
 // --- Zones
-const zones = () => { $('zx').hidden = !zone && !client; };
+const zones = () => { $('zx').hidden = !zone && !client; $('zt').hidden = !zone || mode !== 'direct'; $('zt').textContent = memeZone(conf.tiroir?.z, zone) ? 'Réapprendre le tiroir' : 'Apprendre le tiroir'; };
+$('zt').onclick = () => { if ($('zt').textContent === 'Annuler') { apprend++; zones(); return dire('Annulé.'); } apprendre(); };
 const regler = async () => { const { data, error } = await db.rpc('surv_poste_regler', { p_cle: cle, p_zones: { zone, client }, p_sens: $('sens').value }); if (error || !data) dire('Le réglage n\'est pas enregistré. Vérifie internet.', true); };
 const tracer = d => { trace = d; $('scene').classList.toggle('trace', !!d); $('zc').textContent = d === 'caisse' ? 'Annuler' : 'Tracer la caisse'; $('zk').textContent = d === 'client' ? 'Annuler' : 'Tracer le client'; };
-$('zc').onclick = () => { tracer(trace === 'caisse' ? null : 'caisse'); if (trace) dire('Glisse sur l\'image pour entourer le tiroir et l\'endroit où passe l\'argent.'); };
+$('zc').onclick = () => { tracer(trace === 'caisse' ? null : 'caisse'); if (trace) dire('Glisse sur l\'image pour entourer le tiroir quand il est ouvert.'); };
 $('zk').onclick = () => { tracer(trace === 'client' ? null : 'client'); if (trace) dire('Glisse sur l\'image pour entourer l\'endroit où l\'employé rend la monnaie.'); };
 $('zx').onclick = () => { zone = client = null; zones(); dessiner(); dire('Zones effacées.'); regler(); };
 $('sens').onchange = regler;

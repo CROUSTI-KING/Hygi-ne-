@@ -27,7 +27,7 @@ function createDetector() {
         const E = p[e], W = p[w], H = k.h[i], S = p[11 + i], z = opt.zone;
         const seen = q => (q.visibility ?? 1);
         if (seen(W) < .4) { H.since = null; return; }
-        const inTill = inside(z, W) || inside(z, p[19 + i]);
+        const inTill = opt.tiroir !== false && (inside(z, W) || inside(z, p[19 + i])); // tiroir fermé : rien n'a pu être pris
         if (inTill) { H.till = t; H.held = null; H.armed = true; H.look = { n: 0, seen: 0, shut: 0 }; }
         else if (inside(opt.client, W) || inside(opt.client, p[19 + i])) { H.held = null; H.armed = false; H.look = { n: 0, seen: 0, shut: 0 }; } // argent rendu au client : on regarde de nouveau la main après
         const hips = [p[23], p[24]].filter(q => seen(q) >= .3);
@@ -69,4 +69,17 @@ function createDetector() {
   }
   return { step, reset };
 }
-if (typeof module !== 'undefined') module.exports = { createDetector };
+
+// Tiroir ouvert ou fermé : on compare la zone à deux images de référence prises sur place (tableaux R,V,B de même taille).
+// Seules les cases qui changent entre les deux comptent ; une case cachée par une main ne ressemble à aucune des deux et ne vote pas.
+const ecartRVB = (a, b, i, o) => Math.hypot(a[i] - b[i] - (o ? o[0] : 0), a[i + 1] - b[i + 1] - (o ? o[1] : 0), a[i + 2] - b[i + 2] - (o ? o[2] : 0));
+function casesUtiles(ferme, ouvert) { const l = []; for (let i = 0; i < ferme.length; i += 3) if (ecartRVB(ferme, ouvert, i) >= 45) l.push(i); return l; }
+const tiroirLisible = (ferme, ouvert) => casesUtiles(ferme, ouvert).length >= ferme.length / 3 * .06;
+function lireTiroir(cur, ferme, ouvert) {
+  const lum = [0, 1, 2].map(c => { const v = []; for (let i = 0; i < ferme.length; i += 3) if (ecartRVB(ferme, ouvert, i) < 18) v.push(cur[i + c] - ferme[i + c]); return v.length < 30 ? 0 : Math.max(-40, Math.min(40, v.sort((a, b) => a - b)[v.length >> 1])); });
+  const u = casesUtiles(ferme, ouvert); let o = 0, f = 0;
+  for (const i of u) { const a = ecartRVB(cur, ferme, i, lum), b = ecartRVB(cur, ouvert, i, lum); if (Math.min(a, b) > .6 * ecartRVB(ferme, ouvert, i)) continue; if (b < a) o++; else f++; }
+  const n = o + f; if (n < Math.max(6, u.length * .3)) return null;
+  return o / n >= .65 ? true : o / n <= .35 ? false : null;
+}
+if (typeof module !== 'undefined') module.exports = { createDetector, lireTiroir, tiroirLisible };
