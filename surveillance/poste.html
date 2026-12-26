@@ -54,6 +54,7 @@ code { background:var(--l); padding:2px 6px; border-radius:6px; overflow-wrap:an
   <label id="camL" for="cam" hidden>Webcam</label><select id="cam" hidden></select>
   <label>Zones sur l'image</label><div class="rang" style="margin:0"><button class="mini" id="zc" disabled>Tracer la caisse</button><button class="mini" id="zk" disabled>Tracer le client</button><button class="mini rouge" id="zx" hidden>Effacer</button></div>
   <label for="sens">Sensibilité</label><select id="sens"><option value="faible">Faible, moins d'alertes</option><option value="normale">Normale</option><option value="forte">Forte, plus d'alertes</option></select>
+  <p class="gris" style="margin:12px 0 0">Sur l'image, le rond d'une main est blanc. Il devient jaune quand elle sort de la caisse, puis rouge quand elle va à la poche ou reste fermée.</p>
   <button class="mini" id="reg" style="margin-top:16px" hidden>Réglage de la caméra</button>
  </div>
 </div>
@@ -69,7 +70,7 @@ code { background:var(--l); padding:2px 6px; border-radius:6px; overflow-wrap:an
  <p class="gris" style="margin-top:12px">Si Chrome demande l'accès au réseau local ou aux applications de cet appareil, accepte.</p>
  <p class="erreur" id="err" role="alert"></p><button class="btn">Relier et démarrer</button><button type="button" class="btn clair" id="non">Annuler</button></form>
 </dialog>
-<script src="detect.js?v=2"></script>
+<script src="detect.js?v=3"></script>
 <script type="module">
 const $ = id => document.getElementById(id);
 const db = supabase.createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { persistSession: false, autoRefreshToken: false, storageKey: 'surv-poste' } });
@@ -163,7 +164,7 @@ if (angles) angles.onmessage = ({ data: m }) => { if (mode === 'direct' && !atte
 function dessiner() {
   const W = vue.width, H = vue.height, u = W / 640; if (video.readyState > 1) g.drawImage(video, 0, 0, W, H);
   for (const [z, n] of [[trace === 'caisse' && glisse || zone, 'Caisse'], [trace === 'client' && glisse || client, 'Client']]) if (z) { g.lineWidth = 3 * u; g.strokeStyle = '#FFC400'; g.setLineDash(n === 'Client' ? [8 * u, 6 * u] : []); g.strokeRect(z.x * W, z.y * H, z.w * W, z.h * H); g.setLineDash([]); g.font = `700 ${14 * u}px Helvetica,Arial,sans-serif`; const l = g.measureText(n).width + 12 * u, y = Math.max(0, z.y * H - 21 * u); g.fillStyle = '#FFC400'; g.fillRect(z.x * W - 1.5 * u, y, l, 21 * u); g.fillStyle = '#111'; g.fillText(n, z.x * W + 5 * u, y + 15 * u); }
-  for (const h of mains) { const a = h.pocket || h.held; g.beginPath(); g.arc(h.x * W, h.y * H, (a ? 20 : 8) * u, 0, 7); g.lineWidth = (a ? 5 : 2) * u; g.strokeStyle = a ? '#d32f2f' : '#fff'; g.stroke(); }
+  for (const h of mains) { const a = h.pocket || h.held; g.beginPath(); g.arc(h.x * W, h.y * H, (a ? 20 : 8) * u, 0, 7); g.lineWidth = (a || h.till ? 5 : 2) * u; g.strokeStyle = a ? '#d32f2f' : h.till ? '#FFC400' : '#fff'; g.stroke(); }
 }
 // Horloge dans un worker : les onglets cachés ralentissent les minuteries normales
 const horloge = new Worker(URL.createObjectURL(new Blob([`setInterval(()=>postMessage(0),${TICK})`])));

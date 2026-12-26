@@ -1,7 +1,7 @@
 // Repère une main qui va vers une poche, ou qui garde quelque chose après la caisse. Ne connaît ni l'écran ni la caméra : seulement des points et des heures (ms).
 // Points MediaPipe : 11/12 épaules, 13/14 coudes, 15/16 poignets, 19/20 index, 23/24 hanches.
 const SENS = { faible: .28, normale: .38, forte: .5 };
-const HOLD = 300, HOLD_STRICT = 600, LOOKS = 12, TILL_WINDOW = 8000, COOLDOWN = 4000, HELD = 3000;
+const HOLD = 300, HOLD_STRICT = 400, LOOKS = 12, TILL_WINDOW = 8000, COOLDOWN = 4000, HELD = 3000;
 const inside = (z, p) => !!z && p.x >= z.x && p.x <= z.x + z.w && p.y >= z.y && p.y <= z.y + z.h;
 
 function createDetector() {
@@ -37,9 +37,9 @@ function createDetector() {
         const ang = Math.acos(Math.max(-1, Math.min(1, (a[0] * b[0] + a[1] * b[1]) / (Math.hypot(...a) * Math.hypot(...b) || 1)))) * 180 / Math.PI;
         const pocket = near && ang < 155;
         const afterTill = !z || (H.till != null && t - H.till < TILL_WINDOW);
-        // Sauf en « forte », une main vue ouverte ou vide avant la poche ne compte pas. En « faible », il faut l'avoir vue fermée.
+        // Dans le doute on alerte : en « normale », seule une main vue ouverte plusieurs fois de suite est écartée (un billet se tient souvent du bout des doigts). En « faible », il faut l'avoir vue fermée.
         const strict = opt.sens !== 'forte' && !!z && !!opt.closed, L = H.look;
-        const vide = strict && !!L && (L.seen ? L.shut / L.seen < .5 : opt.sens === 'faible');
+        const vide = strict && !!L && (opt.sens === 'faible' ? !L.seen || L.shut / L.seen < .5 : L.seen >= 3 && L.shut / L.seen < .25);
         if (!pocket) { H.since = null; H.done = false; }
         else {
           H.since ??= t;
@@ -62,7 +62,7 @@ function createDetector() {
             if (held && H.held.seen >= 4 && t - k.last > COOLDOWN) { k.last = t; out.alert ??= 'main'; }
           }
         }
-        out.hands.push({ x: W.x, y: W.y, pocket: pocket && afterTill && !vide, held });
+        out.hands.push({ x: W.x, y: W.y, pocket: pocket && afterTill && !vide, held, till: !!z && afterTill });
       });
     }
     return out;
