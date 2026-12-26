@@ -727,7 +727,8 @@ V.huile = async () => {
     const prochain = S.huileJours ? new Date(new Date(ch ? ch.fait_le : f.cree_le).getTime() + S.huileJours * 86400000) : null, retard = prochain && prochain <= new Date();
     return '<div class="carte"><b>' + esc(f.nom) + '</b><div class="sous2">' + (d ? 'Dernier contrôle : ' + detail(d) : 'Jamais contrôlée') + (ch ? '<br>Huile changée le ' + dateHeure(ch.fait_le) : '') + (prochain ? '<br>' + (retard ? 'À changer depuis le ' : 'À changer le ') + dateHeure(prochain) : '') + '</div>' +
       '<div class="rang">' + (d ? (d.changee ? badge('Huile neuve', 'vert') : badge(HUILE[d.resultat][0], HUILE[d.resultat][1])) : '') + (d && d.jour === J ? badge('Fait aujourd’hui', 'noir') : '') + (retard ? badge('Huile à changer', 'rouge') : '') + '</div>' +
-      '<div class="rang"><button class="mini" style="background:var(--j)" data-a="modal-huile" data-id="' + f.id + '">Tester l’huile</button></div></div>';
+      '<div class="rang"><button class="mini" style="background:var(--j)" data-a="modal-huile" data-id="' + f.id + '">Tester l’huile</button></div>' +
+      (retard ? '<div style="border-top:2px solid var(--n);margin-top:14px;padding-top:14px"><b style="font-size:18px">As-tu changé l’huile ?</b><div class="rang"><button class="mini" style="background:var(--j);min-width:90px" data-a="huile-oui" data-id="' + f.id + '">Oui</button><button class="mini" style="min-width:90px" data-a="huile-non" data-id="' + f.id + '">Non</button></div></div>' : '') + '</div>';
   }).join('') || '<div class="carte"><b>Aucune friteuse</b><p class="sous2">' + (estAdmin() ? 'Ajoute tes friteuses dans Réglages, « Friteuses ».' : 'Demande à ton administrateur d’ajouter les friteuses.') + '</p></div>';
   if (b.data.length) c += sect('Derniers contrôles') + b.data.slice(0, 30).map(x => '<div class="carte"><b>' + esc(N[x.friteuse_id] || 'Friteuse') + '</b><div class="sous2">' + detail(x) + '</div><div class="rang">' + badge(HUILE[x.resultat][0], HUILE[x.resultat][1]) +
     (estAdmin() ? '<button class="mini rouge" data-a="suppr-huile" data-id="' + x.id + '">Supprimer</button>' : '') + '</div>' + (x.remarque ? '<div class="sous2" style="margin-top:8px">' + esc(x.remarque) + '</div>' : '') + '</div>').join('');
@@ -756,12 +757,18 @@ ACT['enregistrer-huile'] = async el => {
   const resultat = taux === null ? choix : resultatHuile(taux);
   el.disabled = true;
   try { await noterHuile({ taux, resultat, changee, remarque: val('hu-m').trim() || null }); } catch (e) { el.disabled = false; throw e; }
-  if (resultat === 'changer' && !changee) alerte('Huile à changer', 'N’utilise plus cette huile. Change-la, puis touche « Tester l’huile » et coche « L’huile a été changée ».');
+  if (resultat === 'changer' && !changee) alerte('Huile à changer', 'N’utilise plus cette huile. Change-la, puis refais un test et coche « L’huile a été changée ».');
 };
+// question du jour prévu : « oui » relance le compte des jours, « non » laisse la question, la notification revient 24 h après
+ACT['huile-oui'] = async el => {
+  S.edit = el.dataset.id; el.disabled = true;
+  try { await noterHuile({ resultat: 'neuve', changee: true }); } catch (e) { el.disabled = false; throw e; }
+};
+ACT['huile-non'] = el => alerte('Huile à changer', 'Change l’huile de « ' + nomFriteuse(el.dataset.id) + ' », puis reviens ici et touche « Oui ». La question reste affichée tant que ce n’est pas fait.');
 ACT['modal-rappel-huile'] = () => modal('<h2>Rappels pour l’huile</h2>' + champ('rh-h', 'Heure du test de tous les jours', 'type="time" value="' + esc(S.rappelHuile || '') + '"') +
   '<p class="sous2">Chaque jour à cette heure, l’équipe reçoit une notification si une friteuse n’a pas été testée. Laisse vide pour ne pas avoir de rappel.</p>' +
   champ('rh-j', 'Changer l’huile tous les combien de jours ?', 'type="number" inputmode="numeric" min="1" max="60" placeholder="Exemple : 4" value="' + (S.huileJours || '') + '"') +
-  '<p class="sous2">Le rappel part à l’heure exacte : 4 jours, c’est 96 heures après le dernier test où la case « L’huile a été changée » est cochée, pour chaque friteuse. Laisse vide si tu changes seulement selon le test.</p>' + fin('enregistrer-rappel-huile', 'Enregistrer'));
+  '<p class="sous2">Ce jour-là, l’équipe reçoit la question « As-tu changé l’huile ? » et répond oui ou non. Oui : le compte repart de zéro. Sinon, la question revient toutes les 24 heures. 4 jours, c’est 96 heures après le dernier changement de chaque friteuse. Laisse vide si tu changes seulement selon le test.</p>' + fin('enregistrer-rappel-huile', 'Enregistrer'));
 ACT['enregistrer-rappel-huile'] = async () => {
   const h = val('rh-h').slice(0, 5), j = val('rh-j').trim(), n = Number(j);
   if (j && !(Number.isInteger(n) && n >= 1 && n <= 60)) return alerte('Nombre invalide', 'Mets un nombre de jours entre 1 et 60.');
