@@ -1,7 +1,7 @@
 // Repère une main qui va vers une poche, ou qui garde quelque chose après la caisse. Ne connaît ni l'écran ni la caméra : seulement des points et des heures (ms).
 // Points MediaPipe : 11/12 épaules, 13/14 coudes, 15/16 poignets, 19/20 index, 23/24 hanches.
 const SENS = { faible: .28, normale: .38, forte: .5 };
-const HOLD = 300, HOLD_STRICT = 400, LOOKS = 12, TILL_WINDOW = 8000, COOLDOWN = 4000, HELD = 3000;
+const HOLD = 300, HOLD_STRICT = 400, LOOKS = 12, TILL_WINDOW = 8000, COOLDOWN = 4000, HELD = 5000, DIRECT = 5000;
 const inside = (z, p) => !!z && p.x >= z.x && p.x <= z.x + z.w && p.y >= z.y && p.y <= z.y + z.h;
 
 function createDetector() {
@@ -10,7 +10,7 @@ function createDetector() {
   // poses : tableau de 33 points normalisés ; asp = largeur / hauteur ; opt = {sens, zone, client, closed} ; zones = {x,y,w,h}|null
   // closed(poignet, coude, torse) : true si la main est fermée, false si ouverte, null si on ne la voit pas
   function step(poses, t, asp, opt) {
-    const out = { alert: null, hands: [] };
+    const out = { alert: null, sur: false, hands: [] };
     const d = (a, b) => Math.hypot((a.x - b.x) * asp, a.y - b.y);
     tracks = tracks.filter(k => t - k.t < 2000);
     const free = new Set(tracks);
@@ -28,7 +28,7 @@ function createDetector() {
         const seen = q => (q.visibility ?? 1);
         if (seen(W) < .4) { H.since = null; return; }
         const inTill = opt.tiroir !== false && (inside(z, W) || inside(z, p[19 + i])); // tiroir fermé : rien n'a pu être pris
-        if (inTill) { H.till = t; H.held = null; H.armed = true; H.look = { n: 0, seen: 0, shut: 0 }; }
+        if (inTill) { H.till = t; H.held = null; H.armed = true; H.look = { n: 0, seen: 0, shut: 0 }; H.vrai = opt.tiroir === true || !!opt.sansTiroir; }
         else if (inside(opt.client, W) || inside(opt.client, p[19 + i])) { H.held = null; H.armed = false; H.look = { n: 0, seen: 0, shut: 0 }; } // argent rendu au client : on regarde de nouveau la main après
         const hips = [p[23], p[24]].filter(q => seen(q) >= .3);
         const near = hips.length > 0 && Math.min(...hips.map(q => Math.min(d(W, q), d(p[19 + i], q)))) < SENS[opt.sens] * torso;
@@ -45,7 +45,7 @@ function createDetector() {
           H.since ??= t;
           if (afterTill && !vide && !H.done && t - H.since >= (strict ? HOLD_STRICT : HOLD)) {
             H.done = true;
-            if (t - k.last > COOLDOWN) { k.last = t; out.alert = 'poche'; }
+            if (t - k.last > COOLDOWN) { k.last = t; out.alert = 'poche'; out.sur ||= !!H.vrai && t - H.till < DIRECT && !!L && L.shut >= 1 && L.shut / L.seen >= .5; } // sûr : tiroir vu ouvert, main vue fermée, droit vers la poche
           }
         }
         // Main sortie de la caisse et restée fermée, sans passer par le client
@@ -59,7 +59,7 @@ function createDetector() {
           held = H.held.shut >= 2 && H.held.shut / H.held.seen >= .7;
           if (t - H.held.t >= HELD) {
             H.armed = false;
-            if (held && H.held.seen >= 4 && t - k.last > COOLDOWN) { k.last = t; out.alert ??= 'main'; }
+            if (held && H.held.seen >= 4 && t - k.last > COOLDOWN) { k.last = t; out.alert ??= 'main'; out.sur ||= !!H.vrai; }
           }
         }
         out.hands.push({ x: W.x, y: W.y, pocket: pocket && afterTill && !vide, held, till: !!z && afterTill });

@@ -82,7 +82,7 @@ function panne(e) { console.error(e); app.innerHTML = '<div class="vide"><p>Les 
 
 async function charger() {
   const [a, b] = bornes(service());
-  const [r, c, x, m] = await Promise.all([db.from('restaurants').select('id,nom,ville,archive,bloque,surv_bloque').order('nom'), db.from('surv_cameras').select('*').order('cree_le'), db.from('surv_extraits').select('camera_id').neq('genre', 'angle').gte('pris_le', a).lt('pris_le', b), db.from('acces_restaurants').select('restaurant_id').eq('profil_id', S.moi).eq('role', 'admin')]);
+  const [r, c, x, m] = await Promise.all([db.from('restaurants').select('id,nom,ville,archive,bloque,surv_bloque').order('nom'), db.from('surv_cameras').select('*').order('cree_le'), db.from('surv_extraits').select('camera_id').neq('genre', 'angle').eq('sur', true).gte('pris_le', a).lt('pris_le', b), db.from('acces_restaurants').select('restaurant_id').eq('profil_id', S.moi).eq('role', 'admin')]);
   const miens = new Set(ok(m).map(a => a.restaurant_id));
   S.restos = ok(r).filter(x => !x.archive && (tout() || miens.has(x.id))); const vus = new Set(S.restos.map(x => x.id)); S.cams = ok(c).filter(c => vus.has(c.restaurant_id));
   const ids = new Set(S.cams.map(c => c.id)); S.nb = {}; for (const e of ok(x)) if (ids.has(e.camera_id)) S.nb[e.camera_id] = (S.nb[e.camera_id] || 0) + 1;
@@ -103,7 +103,7 @@ function accueil() {
   entete('Surveillance', tout() ? 'Tous les restaurants' : 'Les caisses de tes restaurants');
   const total = Object.values(S.nb).reduce((a, b) => a + b, 0), on = S.cams.filter(marche).length;
   const camsDe = r => S.cams.filter(c => c.restaurant_id === r.id), tri = [...S.restos].sort((a, b) => camsDe(b).length - camsDe(a).length);
-  app.innerHTML = `${S.sup ? `<div class="chips" role="group" aria-label="Vue" style="margin-bottom:14px">${[['super', 'Super admin'], ['admin', 'Admin']].map(([k, n]) => `<button class="chip" data-vue="${k}" aria-pressed="${S.vue === k}">${n}</button>`).join('')}</div>` : ''}<button class="carte resume" id="r"><span class="grand">${total}</span><span class="pousse"><b>${total ? 'À regarder ce soir' : 'Rien à signaler'}</b>${total > 1 ? 'extraits' : 'extrait'} depuis 6 h</span></button>
+  app.innerHTML = `${S.sup ? `<div class="chips" role="group" aria-label="Vue" style="margin-bottom:14px">${[['super', 'Super admin'], ['admin', 'Admin']].map(([k, n]) => `<button class="chip" data-vue="${k}" aria-pressed="${S.vue === k}">${n}</button>`).join('')}</div>` : ''}<button class="carte resume" id="r"><span class="grand">${total}</span><span class="pousse"><b>${total ? 'À regarder ce soir' : 'Rien à signaler'}</b>${total > 1 ? 'soupçons' : 'soupçon'} de vol depuis 6 h</span></button>
     ${(S.pauses || []).map(p => `<a class="btn" style="margin-top:14px" href="poste.html?r=${S.cams.find(c => c.cle === p.cle).restaurant_id}#${esc(p.cle)}">Reprendre l'analyse à ${Math.floor(100 * p.t / p.D)} %<br><span style="font-size:15px;font-weight:600">${esc(p.nom)}, ${esc(p.ou)}</span></a>`).join('')}
     <p class="rec ${on ? 'on' : ''}" style="margin:14px 0 0">${S.cams.length ? (on ? pl(on, 'caméra') + ' en marche sur ' + S.cams.length : 'Aucune caméra en marche') : 'Aucune caméra installée'}</p>
     <h2>Choisis l'établissement</h2>${tri.length ? '' : '<div class="vide"><p>Tu n\'es administrateur d\'aucun restaurant.</p></div>'}<div class="grille">${tri.map(r => { const c = camsDe(r), n = c.reduce((a, x) => a + (S.nb[x.id] || 0), 0), m = c.filter(marche).length;
@@ -125,14 +125,22 @@ async function extraits(cams) {
   return l;
 }
 const blocJour = () => `<div style="max-width:240px"><label for="jour">Journée</label><input type="date" id="jour" value="${S.jour}" max="${service()}"></div>`;
-const blocExtraits = (l, resto) => l.length ? `<div class="grille" style="margin-top:14px">${l.map((x, i) => { if (x.range) return ''; const c = S.cams.find(c => c.id === x.camera_id), s = Math.round((x.position_ms || 0) / 1000);
-  return `<article class="carte extrait"><button class="vue" data-v="${i}" aria-label="Voir l'extrait"><img src="${esc(x.img)}" alt="" loading="lazy"></button><div class="bas"><b>${x.position_ms == null ? new Date(x.pris_le).toLocaleTimeString('fr-FR') : 'À ' + Math.floor(s / 60) + ' min ' + p2(s % 60) + ' s de la vidéo'}</b><span class="genre">${{ main: 'Main restée fermée après la caisse', angle: 'Autre angle d\'une alerte' }[x.genre] || 'Main fermée vers la poche'}</span><br><span class="gris">${resto ? esc(nomR(S.restos.find(r => r.id === c.restaurant_id))) + '<br>' : ''}${esc(c.nom)}${x.fichier ? ', vidéo ' + esc(x.fichier) : ''}</span>
+// D'abord les vrais soupçons ; les gestes douteux restent rangés à part, repliés
+const soupcon = x => x.sur || x.garde;
+let douteuxOuvert = false;
+function blocExtraits(l, resto) {
+  const n = l.filter(x => !x.range && soupcon(x)).length, d = l.filter(x => !x.range && !soupcon(x)).length;
+  return (n ? grille(l, resto, soupcon) : `<div class="vide" style="margin-top:14px"><p style="margin:0 auto">Aucun soupçon de vol pour cette journée.</p></div>`) +
+    (d ? `<details id="douteux" style="margin-top:22px"${douteuxOuvert ? ' open' : ''}><summary style="cursor:pointer;padding:10px 0;font-weight:700;font-size:17px;text-decoration:underline">Gestes peu sûrs (${d})</summary><p class="gris" style="margin:0">Une main est allée vers la poche, mais le site n'a pas vu de main fermée sortir du tiroir ouvert.</p>${grille(l, resto, x => !soupcon(x))}</details>` : '');
+}
+const grille = (l, resto, garder) => `<div class="grille" style="margin-top:14px">${l.map((x, i) => { if (x.range || !garder(x)) return ''; const c = S.cams.find(c => c.id === x.camera_id), s = Math.round((x.position_ms || 0) / 1000);
+  return `<article class="carte extrait"><button class="vue" data-v="${i}" aria-label="Voir l'extrait"><img src="${esc(x.img)}" alt="" loading="lazy"></button><div class="bas"><b>${x.position_ms == null ? new Date(x.pris_le).toLocaleTimeString('fr-FR') : 'À ' + Math.floor(s / 60) + ' min ' + p2(s % 60) + ' s de la vidéo'}</b><span class="genre">${{ main: 'Main restée fermée après la caisse', angle: 'Autre angle d\'une alerte' }[x.genre] || (x.sur ? 'Main fermée vers la poche' : 'Main vers la poche')}</span><br><span class="gris">${resto ? esc(nomR(S.restos.find(r => r.id === c.restaurant_id))) + '<br>' : ''}${esc(c.nom)}${x.fichier ? ', vidéo ' + esc(x.fichier) : ''}</span>
   ${(x.angles || []).map(a => `<button class="angle" data-v="${l.indexOf(a)}"><img src="${esc(a.img)}" alt="" loading="lazy"><span>Autre angle<br><b>${esc(S.cams.find(c => c.id === a.camera_id).nom)}</b></span></button>`).join('')}
-  <div class="rang">${x.garde ? '<span class="garde">Gardé</span>' : ''}<button class="mini" data-g="${i}">${x.garde ? 'Ne plus garder' : 'Garder'}</button>${x.garde || !S.sup ? '' : `<button class="mini rouge" data-s="${i}">Supprimer</button>`}</div></div></article>`; }).join('')}</div>`
-  : `<div class="vide" style="margin-top:14px"><p style="margin:0 auto">Aucun extrait pour cette journée.</p></div>`;
+  <div class="rang">${x.garde ? '<span class="garde">Gardé</span>' : ''}<button class="mini" data-g="${i}">${x.garde ? 'Ne plus garder' : 'Garder'}</button>${x.garde || !S.sup ? '' : `<button class="mini rouge" data-s="${i}">Supprimer</button>`}</div></div></article>`; }).join('')}</div>`;
 function brancher(l) {
   $('jour').onchange = e => { if (e.target.value) { S.jour = e.target.value; afficher(); } };
   const sur = (k, f) => app.querySelectorAll(`[data-${k}]`).forEach(b => b.onclick = async () => { b.disabled = true; try { await f(l[b.dataset[k]]); } catch (e) { console.error(e); message('Ça n\'a pas marché', 'Vérifie internet et réessaie.'); } b.disabled = false; });
+  if ($('douteux')) $('douteux').ontoggle = e => { douteuxOuvert = e.target.open; };
   sur('v', lire);
   sur('g', async x => { ok(await db.from('surv_extraits').update({ garde: !x.garde }).in('id', [x, ...(x.angles || [])].map(y => y.id))); await afficher(); });
   sur('s', async x => { await effacer([x, ...(x.angles || [])]); await afficher(); });

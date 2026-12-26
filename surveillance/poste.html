@@ -70,7 +70,7 @@ code { background:var(--l); padding:2px 6px; border-radius:6px; overflow-wrap:an
  <p class="gris" style="margin-top:12px">Si Chrome demande l'accès au réseau local ou aux applications de cet appareil, accepte.</p>
  <p class="erreur" id="err" role="alert"></p><button class="btn">Relier et démarrer</button><button type="button" class="btn clair" id="non">Annuler</button></form>
 </dialog>
-<script src="detect.js?v=6"></script>
+<script src="detect.js?v=7"></script>
 <script type="module">
 const $ = id => document.getElementById(id);
 const db = supabase.createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { persistSession: false, autoRefreshToken: false, storageKey: 'surv-poste' } });
@@ -150,7 +150,7 @@ function envoyer() { return envoi ??= (async () => {
     const x = await tx('readonly', s => s.get(id)), put = async (ext, b, type) => { const { error } = await db.storage.from('surveillance').upload(`${x.cle}/${id}.${ext}`, b, { contentType: type, cacheControl: '3600' }); if (error && !/exist|duplicate/i.test(error.message)) throw error; };
     try {
       await put('jpg', x.vignette, 'image/jpeg'); await put('bin', await alleger(x.bin), 'application/octet-stream');
-      const { error } = await db.rpc('surv_poste_extrait', { p_cle: x.cle, p_id: id, p_genre: x.genre, p_pris_le: x.pris_le, p_position: x.position, p_fichier: x.fichier }); if (error) throw error;
+      const { error } = await db.rpc('surv_poste_extrait', { p_cle: x.cle, p_id: id, p_genre: x.genre, p_pris_le: x.pris_le, p_position: x.position, p_fichier: x.fichier, p_sur: !!x.sur }); if (error) throw error;
       await tx('readwrite', s => s.delete(id));
     } catch (e) { console.error(e); if (/security|policy|unauthorized/i.test(e.message) && x.cle !== cle) await tx('readwrite', s => s.delete(id)); else tout = false; } // un extrait qui ne passe pas ne bloque pas les autres
   }
@@ -161,7 +161,7 @@ function finir() {
   if (!attente) return; const a = attente, f = mode === 'video'; attente = null; depots++;
   garde = garde.then(async () => {
     const l = a.images.filter(i => i.t >= a.t - AVANT - 500 && i.t <= a.t + APRES + 500), bin = emballer(await Promise.all((l.length ? l : a.images.slice(-40)).map(async i => ({ t: i.t, b: await i.blob.arrayBuffer() }))));
-    await tx('readwrite', s => s.put({ id: crypto.randomUUID(), cle, genre: a.genre, pris_le: new Date(f ? Date.now() : a.le).toISOString(), position: f ? a.t : null, fichier: f ? a.fichier : null, vignette: a.image.blob, bin })); depots--;
+    await tx('readwrite', s => s.put({ id: crypto.randomUUID(), cle, genre: a.genre, sur: !!a.sur, pris_le: new Date(f ? Date.now() : a.le).toISOString(), position: f ? a.t : null, fichier: f ? a.fichier : null, vignette: a.image.blob, bin })); depots--;
     if (!await envoyer() && !await envoyer()) dire('Un extrait n\'est pas encore parti. Il est gardé ici, nouvel essai chaque minute.', true);
   }).catch(e => { depots = 0; console.error(e); dire('Un extrait n\'a pas pu être gardé sur cet ordinateur.', true); });
 }
@@ -195,7 +195,7 @@ function taille() {
 async function image(at) {
   const W = video.videoWidth, H = video.videoHeight; if (!W) return; taille();
   stamp = Math.max(stamp + 1, Math.round(performance.now()));
-  voirTiroir(); vg.drawImage(video, 0, 0, vu.width, vu.height); const r = pose.detectForVideo(vu, stamp); corps = r.landmarks; const res = det.step(r.landmarks, at, W / H, { sens: $('sens').value, zone, client, closed, tiroir: tiroir ?? undefined }); r.close?.();
+  voirTiroir(); vg.drawImage(video, 0, 0, vu.width, vu.height); const r = pose.detectForVideo(vu, stamp); corps = r.landmarks; const res = det.step(r.landmarks, at, W / H, { sens: $('sens').value, zone, client, closed, tiroir: tiroir ?? undefined, sansTiroir: mode === 'video' }); r.close?.();
   mains = res.hands; if (!document.hidden) dessiner(); if (at <= depuis) res.alert = null;
   let f = null;
   if (res.alert || at - garde2 >= PAS || at < garde2) {
@@ -203,8 +203,8 @@ async function image(at) {
     f = { t: at, blob: await enJpeg(petit, .66) }; anneau.push(f); while (anneau.length && at - anneau[0].t > AVANT) anneau.shift();
   }
   if (attente) { if (f) attente.images.push(f); if (at - attente.t >= APRES || at < attente.t - 1000 || attente.images.length > 150) finir(); }
-  if (res.alert && !attente) { const le = Date.now(); attente = { t: at, le, genre: res.alert, images: anneau.slice(), image: { t: at, blob: await enJpeg(nette, .82) }, fichier: filmNom }; if (mode === 'direct') angles?.postMessage({ cle, lieu: lieu(), t: le }); }
-  else if (res.alert === 'poche' || res.alert && attente.genre === 'angle') attente.genre = res.alert;
+  if (res.alert && !attente) { const le = Date.now(); attente = { t: at, le, genre: res.alert, sur: res.sur, images: anneau.slice(), image: { t: at, blob: await enJpeg(nette, .82) }, fichier: filmNom }; if (mode === 'direct') angles?.postMessage({ cle, lieu: lieu(), t: le }); }
+  else if (res.alert === 'poche' || res.alert && attente.genre === 'angle') { attente.genre = res.alert; attente.sur ||= res.sur; } else if (res.sur) attente.sur = true;
 }
 // Quand une caméra voit un geste, les autres onglets du même restaurant gardent le même moment
 const lieu = () => cam.restaurant + '|' + cam.ville, angles = 'BroadcastChannel' in window ? new BroadcastChannel('surv-angles') : null;
