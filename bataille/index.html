@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>La bataille des pays</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/lilita-one@5/latin.css">
+<style>
+:root { --fond:#1626a8; --creux:#0f1a7c; --or:#ffd21f; --rouge:#ff4b33; --blanc:#fff; --encre:#0a1050; }
+* { box-sizing:border-box; margin:0; }
+[hidden] { display:none !important; }
+html, body { height:100%; background:var(--creux); color:var(--blanc); font-family:"Lilita One","Arial Black",Arial,sans-serif; }
+body.joue { overflow:hidden; } body.calme { cursor:none; }
+button { font:inherit; cursor:pointer; } :focus-visible { outline:4px solid var(--or); outline-offset:3px; }
+/* La scène fait toujours 1080 x 1920, puis elle est mise à l'échelle */
+#scene { position:fixed; left:50%; top:50%; width:1080px; height:1920px; transform-origin:0 0; background:var(--fond); overflow:hidden; }
+#fond { position:absolute; inset:1290px 0 0; } #fond svg { width:100%; height:100%; display:block; } #fond::after { content:''; position:absolute; inset:0; background:linear-gradient(var(--fond),rgba(22,38,168,.25) 40%,rgba(15,26,124,.5)); }
+#haut { position:absolute; left:56px; right:56px; top:170px; display:flex; justify-content:space-between; align-items:flex-end; }
+#haut h1 { font-size:84px; line-height:.95; font-weight:400; text-wrap:balance; width:600px; }
+#temps { font-size:132px; line-height:.85; color:var(--or); font-variant-numeric:tabular-nums; } #temps.fin { color:var(--rouge); animation:bat .5s infinite alternate; }
+@keyframes bat { to { transform:scale(1.1); } }
+#aide { position:absolute; left:56px; right:56px; top:358px; background:var(--or); color:var(--encre); border-radius:22px; padding:16px 26px; font-size:42px; line-height:1.1; text-align:center; }
+#pistes { position:absolute; left:56px; right:56px; top:462px; height:870px; }
+.piste { position:absolute; left:0; right:0; top:0; transition:transform .7s cubic-bezier(.3,1.3,.5,1); }
+.rail { position:absolute; inset:0; background:var(--creux); border-radius:20px; }
+.barre { position:absolute; left:0; top:0; bottom:0; width:100%; border-radius:20px; overflow:hidden; transform-origin:0 50%; }
+.barre i { position:absolute; inset:0; border-radius:20px; transform:translateX(-100%); transition:transform .8s cubic-bezier(.2,.9,.3,1); }
+.drap { position:absolute; top:50%; left:14px; border-radius:12px; overflow:hidden; border:4px solid #fff; transform:translateY(-50%); } .drap svg { display:block; width:100%; height:100%; }
+.nom, .pts { position:absolute; top:50%; transform:translateY(-50%); font-size:50px; text-shadow:0 3px 0 rgba(10,16,80,.65),0 0 12px rgba(10,16,80,.6); white-space:nowrap; } .pts { right:26px; font-variant-numeric:tabular-nums; font-size:56px; }
+.coupes { color:var(--or); font-size:34px; margin-left:16px; }
+.piste.un .rail { box-shadow:0 0 0 6px var(--or); }
+.piste.choc { animation:choc .45s; } @keyframes choc { 30% { filter:brightness(1.7); } }
+#annonce { position:absolute; left:56px; right:56px; top:1352px; height:120px; display:flex; align-items:center; gap:22px; background:#fff; color:var(--encre); border-radius:24px; padding:0 28px; font-size:44px; line-height:1.05; } #annonce .d { flex:none; width:108px; height:72px; border-radius:10px; overflow:hidden; } #annonce .d svg { width:100%; height:100%; display:block; }
+#annonce .t { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; } #annonce b { font-weight:400; color:#c22412; font-size:54px; }
+#meneur { position:absolute; right:56px; top:1520px; text-align:right; font-size:48px; line-height:1.05; text-shadow:0 4px 0 rgba(10,16,80,.6),0 0 16px rgba(10,16,80,.8); } #meneur span { display:block; color:var(--or); font-size:38px; }
+#demo { position:absolute; left:56px; top:96px; background:var(--rouge); border-radius:12px; padding:8px 20px; font-size:38px; }
+#lien { position:absolute; right:56px; top:96px; font-size:32px; padding:8px 18px; border-radius:12px; background:var(--rouge); }
+#gagnant { position:absolute; inset:0; background:var(--encre); display:flex; flex-direction:column; align-items:center; justify-content:flex-start; padding-top:330px; text-align:center; animation:entre .4s; } @keyframes entre { from { transform:translateY(100%); } }
+#gagnant .g { width:780px; height:520px; border:14px solid #fff; border-radius:36px; overflow:hidden; } #gagnant .g svg { width:100%; height:100%; display:block; }
+#gagnant h2 { font-weight:400; font-size:150px; line-height:1; margin:46px 40px 16px; color:var(--or); } #gagnant p { font-size:52px; line-height:1.25; max-width:940px; overflow-wrap:anywhere; }
+.vole { position:absolute; width:120px; height:80px; border-radius:10px; overflow:hidden; border:4px solid #fff; pointer-events:none; } .vole svg { width:100%; height:100%; display:block; }
+#menu { position:relative; z-index:5; max-width:760px; margin:0 auto; padding:36px 22px 60px; font-size:18px; } #menu h1 { font-size:46px; font-weight:400; line-height:1; } #menu h2 { font-size:25px; font-weight:400; margin:30px 0 12px; } #menu p, #menu li { font-family:Arial,sans-serif; line-height:1.5; margin:8px 0; } #menu ol { padding-left:22px; } #menu a { color:var(--or); }
+.choix { display:flex; flex-wrap:wrap; gap:10px; } .choix button { display:flex; align-items:center; gap:10px; min-height:48px; padding:6px 14px 6px 8px; border-radius:12px; border:3px solid transparent; background:var(--fond); color:#fff; font-size:18px; } .choix svg { width:42px; height:28px; border-radius:4px; display:block; } .choix button[aria-pressed=true] { border-color:var(--or); } .choix .court { padding:6px 18px; }
+.gros { display:block; width:100%; min-height:62px; border:0; border-radius:16px; background:var(--or); color:var(--encre); font-size:26px; margin-top:16px; } .gros.sec { background:var(--fond); color:#fff; } .gros:disabled { opacity:.5; }
+#etat { background:var(--fond); border-radius:14px; padding:14px 18px; font-family:Arial,sans-serif; } #etat.ok { background:#0c7a3d; }
+#quitter { position:fixed; right:14px; bottom:14px; z-index:6; border:0; border-radius:12px; padding:12px 18px; background:#fff; color:var(--encre); font-size:18px; } body.calme #quitter { display:none; }
+@media (prefers-reduced-motion:reduce) { #temps.fin, .piste.choc { animation:none; } }
+</style>
+</head>
+<body>
+<main id="menu">
+  <h1>La bataille des pays</h1>
+  <p>Les gens écrivent leur pays dans le chat, puis leurs cadeaux et leurs likes font monter son drapeau.</p>
+  <h2>Pays (de 2 à 8)</h2><div class="choix" id="pays"></div>
+  <h2>Durée d'une manche</h2><div class="choix" id="duree"></div>
+  <h2>Son</h2><div class="choix" id="son"></div>
+  <h2>Liaison avec le live</h2><p id="etat" role="status">TikFinity n'est pas détecté sur cet ordinateur.</p>
+  <button class="gros" id="live">Lancer pour le live</button><button class="gros sec" id="essai">Essayer en démo</button>
+  <h2>Installer pour le live</h2>
+  <ol><li>Installe <a href="https://tikfinity.zerody.one/" target="_blank" rel="noopener">TikFinity Desktop</a> et TikTok LIVE Studio sur le même ordinateur Windows.</li><li>Ouvre cette page dans Chrome sur cet ordinateur. Si Chrome demande l'accès au réseau local, accepte.</li><li>Dans LIVE Studio, choisis le format vertical et ajoute la fenêtre de Chrome comme source.</li><li>Démarre le live, puis connecte TikFinity à ton compte.</li><li>Lance le jeu et laisse sa fenêtre visible : cachée ou réduite, elle s'arrête.</li></ol>
+</main>
+<div id="scene" hidden>
+  <div id="fond"></div>
+  <div id="demo">DÉMO</div><div id="lien" hidden>Liaison coupée</div>
+  <div id="haut"><h1>La bataille des pays</h1><div id="temps">5:00</div></div>
+  <div id="aide"></div><div id="pistes"></div>
+  <div id="annonce"><div class="d"></div><div class="t"></div></div>
+  <div id="meneur"></div>
+  <div id="gagnant" hidden></div>
+</div>
+<button id="quitter" hidden>Réglages</button>
+<script>
+const $ = id => document.getElementById(id), scene = $('scene');
+// --- Drapeaux dessinés (Windows n'affiche pas les emojis drapeaux)
+const f = n => +n.toFixed(2);
+const etoile = (x, y, r, c, a = -90) => `<path fill="${c}" d="M${Array.from({ length: 10 }, (_, i) => { const q = i % 2 ? r * .382 : r, t = (a + i * 36) * Math.PI / 180; return f(x + q * Math.cos(t)) + ' ' + f(y + q * Math.sin(t)); }).join('L')}Z"/>`;
+// croissant : disque R en x,y moins disque r décalé de d vers l'angle a
+const croissant = (x, y, R, r, d, c, a = 0) => { const p = (R * R - r * r + d * d) / (2 * d), h = Math.sqrt(R * R - p * p); return `<path transform="rotate(${a} ${x} ${y})" fill="${c}" d="M${f(x + p)} ${f(y - h)}A${R} ${R} 0 1 0 ${f(x + p)} ${f(y + h)}A${r} ${r} 0 1 1 ${f(x + p)} ${f(y - h)}Z"/>`; };
+const V = (a, b, c) => `<path fill="${a}" d="M0 0h20v40H0z"/><path fill="${b}" d="M20 0h20v40H20z"/><path fill="${c}" d="M40 0h20v40H40z"/>`;
+const F = c => `<path fill="${c}" d="M0 0h60v40H0z"/>`;
+const P = {
+  fr: ['France', '#1f4fc4', V('#0055a4', '#fff', '#ef4135'), 'francais|fr'],
+  dz: ['Algérie', '#0a8a45', F('#fff') + '<path fill="#006233" d="M0 0h30v40H0z"/>' + croissant(30, 20, 10, 8, 3.2, '#d21034') + etoile(33.5, 20, 5, '#d21034', 180), 'algerien|algerienne|algeria|dz'],
+  ma: ['Maroc', '#d0202e', F('#c1272d') + `<path fill="none" stroke="#006233" stroke-width="1.7" d="M${[0, 2, 4, 1, 3].map(i => { const t = (-90 + i * 72) * Math.PI / 180; return f(30 + 10 * Math.cos(t)) + ' ' + f(20.6 + 10 * Math.sin(t)); }).join('L')}Z"/>`, 'marocain|marocaine|morocco'],
+  tn: ['Tunisie', '#ee2436', F('#e70013') + '<circle cx="30" cy="20" r="10" fill="#fff"/>' + croissant(29.5, 20, 7.5, 6, 2.3, '#e70013') + etoile(32.5, 20, 4.2, '#e70013', 180), 'tunisien|tunisienne|tunisia'],
+  sn: ['Sénégal', '#0b9a4c', V('#00853f', '#fdef42', '#e31b23') + etoile(30, 20.5, 7, '#00853f'), 'senegalais|senegalaise'],
+  ci: ["Côte d'Ivoire", '#f27a18', V('#f77f00', '#fff', '#009e60'), 'cote ivoire|ivoirien|ivoirienne|rci|ivory coast'],
+  ml: ['Mali', '#17a83c', V('#14b53a', '#fcd116', '#ce1126'), 'malien|malienne'],
+  cm: ['Cameroun', '#0d8a63', V('#007a5e', '#ce1126', '#fcd116') + etoile(30, 20.5, 6, '#fcd116'), 'camerounais|camerounaise|cameroon'],
+  in: ['Inde', '#f28a22', F('#fff') + '<path fill="#ff9933" d="M0 0h60v13.33H0z"/><path fill="#138808" d="M0 26.67h60V40H0z"/><g stroke="#000080" fill="none"><circle cx="30" cy="20" r="5.3" stroke-width="1"/>' + Array.from({ length: 12 }, (_, i) => `<path stroke-width=".4" d="M24.9 20h10.2" transform="rotate(${i * 15} 30 20)"/>`).join('') + '</g>', 'indien|indienne|india|bharat|hindustan'],
+  pk: ['Pakistan', '#0f7a43', F('#01411c') + '<path fill="#fff" d="M0 0h15v40H0z"/>' + croissant(37.5, 20.5, 11, 10, 4, '#fff', -40) + etoile(43.5, 14, 4, '#fff', -55), 'pakistanais|pakistanaise|pakistani|pak'],
+  bd: ['Bangladesh', '#0b7d5d', F('#006a4e') + '<circle cx="27" cy="20" r="13" fill="#f42a41"/>', 'bangladais|bangla|bangladeshi'],
+  pt: ['Portugal', '#d42a20', F('#f00') + '<path fill="#060" d="M0 0h24v40H0z"/><circle cx="24" cy="20" r="8" fill="#ff0"/><path fill="#f00" stroke="#fff" d="M19.5 15h9v6a4.5 4.5 0 0 1-9 0z"/><path fill="#fff" d="M21.8 17h4.4v4a2.2 2.2 0 0 1-4.4 0z"/>', 'portugais|portugaise|pt'],
+  tr: ['Turquie', '#e3222b', F('#e30a17') + croissant(22, 20, 10, 8, 2.5, '#fff') + etoile(34, 20, 5, '#fff', 180), 'turc|turque|turkey|turkiye'],
+  it: ['Italie', '#0f9a50', V('#009246', '#fff', '#ce2b37'), 'italien|italienne|italia|italy'],
+  es: ['Espagne', '#dc9a08', F('#c60b1e') + '<path fill="#ffc400" d="M0 10h60v20H0z"/><path fill="#c60b1e" d="M15 15h7v7a3.5 3.5 0 0 1-7 0z"/>', 'espagnol|espagnole|espana|spain'],
+  br: ['Brésil', '#0da044', F('#009c3b') + '<path fill="#ffdf00" d="M30 4.5L55 20 30 35.5 5 20z"/><circle cx="30" cy="20" r="8.5" fill="#002776"/><path d="M21.8 18Q31 16.500 38 23" fill="none" stroke="#fff" stroke-width="1.6"/>', 'bresilien|bresilienne|brasil|brazil']
+};
+const svg = k => `<svg viewBox="0 0 60 40" preserveAspectRatio="xMidYMid slice" aria-hidden="true">${P[k][2]}</svg>`;
+const plat = s => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+const MOTS = Object.entries(P).flatMap(([k, p]) => [plat(p[0]), ...p[3].split('|')].map(m => [' ' + m + ' ', k]));
+function paysDit(txt) {
+  const e = [...String(txt || '')].map(c => c.codePointAt(0) - 0x1f1e6); // emoji drapeau : deux lettres
+  for (let i = 0; i < e.length - 1; i++) if (e[i] >= 0 && e[i] < 26 && e[i + 1] >= 0 && e[i + 1] < 26) { const k = String.fromCharCode(97 + e[i], 97 + e[i + 1]); if (J.scores[k] != null) return k; }
+  const t = ' ' + plat(txt) + ' ', m = MOTS.find(([m, k]) => J.scores[k] != null && t.includes(m)); return m ? m[1] : null;
+}
+
+// --- Réglages
+let R = { pays: ['fr', 'dz', 'ma', 'tn', 'sn', 'in', 'pk', 'pt'], duree: 5, son: true }, coupes = {};
+try { const r = JSON.parse(localStorage.getItem('bataille') || '{}'); if (Array.isArray(r.pays) && r.pays.filter(k => P[k]).length > 1) R.pays = r.pays.filter(k => P[k]).slice(0, 8); if ([3, 5, 10].includes(r.duree)) R.duree = r.duree; R.son = r.son !== false; coupes = r.coupes || {}; } catch {}
+const garder = () => { try { localStorage.setItem('bataille', JSON.stringify({ ...R, coupes })); } catch {} };
+function menu() {
+  $('pays').innerHTML = Object.keys(P).map(k => `<button data-k="${k}" aria-pressed="${R.pays.includes(k)}">${svg(k)}${P[k][0]}</button>`).join('');
+  $('duree').innerHTML = [3, 5, 10].map(n => `<button class="court" data-n="${n}" aria-pressed="${R.duree === n}">${n} minutes</button>`).join('');
+  $('son').innerHTML = [[1, 'Avec'], [0, 'Sans']].map(([v, n]) => `<button class="court" data-v="${v}" aria-pressed="${R.son === !!v}">${n}</button>`).join('');
+  $('live').disabled = $('essai').disabled = R.pays.length < 2;
+}
+$('menu').addEventListener('click', e => { const b = e.target.closest('.choix button'); if (!b) return; const d = b.dataset;
+  if (d.k) { if (R.pays.includes(d.k)) R.pays = R.pays.filter(k => k !== d.k); else if (R.pays.length < 8) R.pays.push(d.k); } else if (d.n) R.duree = +d.n; else R.son = d.v === '1';
+  const s = d.k ? `[data-k="${d.k}"]` : d.n ? `[data-n="${d.n}"]` : `[data-v="${d.v}"]`; menu(); garder(); document.querySelector(s).focus(); });
+
+// --- Partie
+const J = { on: false, demo: false, scores: {}, camp: new Map(), dons: new Map(), likes: new Map(), parle: new Map(), fin: 0, pause: 0, manche: 0 };
+const limite = (m, n) => { while (m.size > n) m.delete(m.keys().next().value); }; // le live dure longtemps : on borne la mémoire
+const court = s => { s = String(s || 'Quelqu\'un'); const l = [...s]; return l.length > 18 ? l.slice(0, 17).join('') + '…' : s; };
+const pointsTxt = n => n.toLocaleString('fr-FR') + (n > 1 ? ' points' : ' point');
+let lignes = {}, H = 0;
+function manche() {
+  J.scores = Object.fromEntries(R.pays.map(k => [k, 0])); J.dons.clear(); J.likes.clear(); J.manche++; J.fin = Date.now() + R.duree * 60000; J.pause = 0; $('gagnant').hidden = true;
+  const n = R.pays.length, pas = Math.min(870 / n, 150); H = pas - 12; lignes = {}; $('pistes').innerHTML = '';
+  for (const k of R.pays) { const d = document.createElement('div'); d.className = 'piste'; d.style.height = H + 'px'; const l = Math.round((H - 26) * 1.5);
+    d.innerHTML = `<div class="rail"></div><div class="barre"><i style="background:${P[k][1]}"></i></div><div class="drap" style="width:${l}px;height:${H - 26}px">${svg(k)}</div><div class="nom" style="left:${l + 36}px">${P[k][0]}<span class="coupes">${coupes[k] ? '★ ' + coupes[k] : ''}</span></div><div class="pts">0</div>`;
+    $('pistes').append(d); lignes[k] = { d, i: d.querySelector('i'), p: d.querySelector('.pts') }; }
+  annoncer(null, 'Écris ton pays pour rejoindre son équipe'); peindre();
+}
+const classement = () => [...R.pays].sort((a, b) => J.scores[b] - J.scores[a] || R.pays.indexOf(a) - R.pays.indexOf(b));
+let meneurVu;
+function peindre() {
+  const o = classement(), max = Math.max(J.scores[o[0]], 100);
+  o.forEach((k, n) => { const l = lignes[k], s = J.scores[k]; l.d.style.transform = `translateY(${n * (H + 12)}px)`; l.d.classList.toggle('un', n === 0 && s > 0); l.i.style.transform = `translateX(${-100 + 100 * s / max}%)`; l.p.textContent = s.toLocaleString('fr-FR'); });
+  const m = J.scores[o[0]] > 0 ? o[0] : null; if (m !== meneurVu || !$('fond').firstChild) { if (m && meneurVu !== undefined) bip(660, .12); meneurVu = m; $('fond').innerHTML = svg(m || o[0]); }
+  $('meneur').innerHTML = m ? '<span>En tête</span>' + P[m][0] : ''; 
+}
+function annoncer(k, txt, fort) { const a = $('annonce'); a.querySelector('.d').hidden = !k; if (k) a.querySelector('.d').innerHTML = svg(k); const t = a.querySelector('.t'); t.textContent = txt; if (fort) { const b = document.createElement('b'); b.textContent = '  ' + fort; t.append(b); } }
+function marquer(k, n) { if (!J.on || J.pause || J.scores[k] == null) return; J.scores[k] += n; const d = lignes[k].d; if (n >= 10) { d.classList.remove('choc'); void d.offsetWidth; d.classList.add('choc'); } peindre(); }
+function pluie(k, n) { for (let i = 0; i < n && scene.querySelectorAll('.vole').length < 40; i++) { const v = document.createElement('div'); v.className = 'vole'; v.innerHTML = svg(k); v.style.left = Math.random() * 960 + 'px'; v.style.top = '1300px'; scene.append(v);
+  v.animate([{ transform: 'translateY(300px) rotate(0) scale(.6)', opacity: 1 }, { transform: `translate(${Math.random() * 300 - 150}px,-${700 + Math.random() * 500}px) rotate(${Math.random() * 80 - 40}deg) scale(1.2)`, opacity: 0 }], { duration: 1400 + Math.random() * 1200, easing: 'cubic-bezier(.2,.7,.4,1)' }).onfinish = () => v.remove(); } }
+
+// --- Ce que font les spectateurs
+const quel = d => { const u = d.user || d; return { id: String(u.uniqueId || u.userId || u.nickname || '?'), nom: court(u.nickname || u.uniqueId) }; };
+function chat(d) {
+  if (J.pause) return; const u = quel(d), k = paysDit(d.comment); if (!k) return;
+  const avant = J.camp.get(u.id); J.camp.delete(u.id); J.camp.set(u.id, k); limite(J.camp, 20000);
+  const t = Date.now(); if (t - (J.parle.get(u.id) || 0) > 10000) { J.parle.delete(u.id); J.parle.set(u.id, t); limite(J.parle, 5000); marquer(k, 1); }
+  if (avant !== k) annoncer(k, u.nom + ' rejoint l\'équipe');
+}
+function like(d) { const u = quel(d), k = J.camp.get(u.id); if (!k || J.pause) return; const n = (J.likes.get(u.id) || 0) + (+d.likeCount || 1); J.likes.set(u.id, n % 10); limite(J.likes, 5000); if (n >= 10) marquer(k, Math.floor(n / 10)); }
+const series = new Map(), vus = new Map();
+function cadeau(d) {
+  if (d.msgId) { if (vus.has(d.msgId)) return; vus.set(d.msgId, 1); limite(vus, 3000); }
+  const g = d.giftDetails || {}, x = d.extendedGiftInfo || {}, u = quel(d), fini = d.repeatEnd === true || +d.repeatEnd === 1, total = Math.max(1, +d.repeatCount || 1);
+  // Une série (rose x1, x2, x3…) arrive en plusieurs messages : on ne compte que les nouveaux cadeaux
+  let n = total; if ((d.giftType ?? g.giftType) === 1) { const c = u.id + '|' + d.giftId + '|' + (d.groupId || ''); let a = series.get(c) || 0; if (total < a) a = 0; n = total - a; if (fini) series.delete(c); else { series.set(c, total); limite(series, 2000); } }
+  if (n <= 0 || J.pause) return;
+  const prix = +(d.diamondCount ?? g.diamondCount ?? x.diamond_count) || 1, pts = n * prix * 10, nom = d.giftName || g.giftName || x.name || 'un cadeau';
+  let k = J.camp.get(u.id); if (!k || J.scores[k] == null) k = classement().at(-1); // sans équipe : le cadeau aide le dernier
+  const s = J.dons.get(u.id) || { nom: u.nom, n: 0 }; s.n += pts; J.dons.set(u.id, s);
+  annoncer(k, `${u.nom} : ${nom}${n > 1 ? ' ×' + n : ''}`, '+' + pts.toLocaleString('fr-FR')); marquer(k, pts); pluie(k, Math.min(24, 2 + Math.ceil(pts / 50))); bip(pts >= 1000 ? 880 : 520, pts >= 1000 ? .4 : .15);
+}
+
+// --- Fin de manche
+function finir() {
+  J.pause = Date.now() + 12000; const o = classement(), a = J.scores[o[0]], egal = a > 0 && J.scores[o[1]] === a, w = $('gagnant'), top = [...J.dons.values()].sort((x, y) => y.n - x.n)[0];
+  if (a > 0 && !egal) { if (!J.demo) { coupes[o[0]] = (coupes[o[0]] || 0) + 1; garder(); } w.innerHTML = `<div class="g">${svg(o[0])}</div><h2>${P[o[0]][0]}</h2><p>gagne la manche avec ${pointsTxt(a)}</p><p id="mvp" style="margin-top:34px"></p>`; [523, 659, 784, 1047].forEach((h, i) => setTimeout(bip, i * 150, h, .3)); }
+  else w.innerHTML = `<h2 style="margin-top:300px">${a ? 'Égalité' : 'À vous de jouer'}</h2><p>${a ? 'Tout se décide à la prochaine manche' : 'Écris ton pays dans le chat pour lancer la bataille'}</p><p id="mvp"></p>`;
+  if (top) $('mvp').textContent = 'Merci à ' + top.nom + ', le plus gros soutien'; w.hidden = false;
+}
+const AIDES = ['Écris ton pays dans le chat', '10 likes = 1 point pour ton équipe', 'Une rose = 10 points', 'Plus gros cadeau, plus de points']; let aideN = -1;
+function battre() {
+  if (!J.on) return; const t = Date.now();
+  if (J.pause) { if (t >= J.pause) manche(); } else if (t >= J.fin) finir();
+  const s = J.pause ? 0 : Math.max(0, Math.ceil((J.fin - t) / 1000)); $('temps').textContent = Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); $('temps').classList.toggle('fin', s <= 10 && !J.pause);
+  const n = Math.floor(t / 6000) % AIDES.length; if (n !== aideN) { aideN = n; $('aide').textContent = AIDES[n]; }
+  $('lien').hidden = J.demo || relie;
+}
+setInterval(battre, 250);
+
+// --- Son
+let ac; function bip(h, d) { if (!R.son || !ac) return; const o = ac.createOscillator(), g = ac.createGain(); o.type = 'triangle'; o.frequency.value = h; g.gain.setValueAtTime(.18, ac.currentTime); g.gain.exponentialRampToValueAtTime(.001, ac.currentTime + d); o.connect(g).connect(ac.destination); o.start(); o.stop(ac.currentTime + d); }
+
+// --- TikFinity : l'application envoie les événements du live sur cet ordinateur
+let relie = false, essaiN = 0;
+function relier() {
+  let ws; try { ws = new WebSocket('ws://localhost:21213/'); } catch { return setTimeout(relier, 15000); }
+  ws.onopen = () => { relie = true; essaiN = 0; etat(); };
+  ws.onmessage = e => { if (!J.on || J.demo) return; try { const m = JSON.parse(e.data), d = m.data || {}; if (m.event === 'gift') cadeau(d); else if (m.event === 'chat') chat(d); else if (m.event === 'like') like(d); } catch (x) { console.error(x); } };
+  ws.onclose = () => { relie = false; etat(); setTimeout(relier, Math.min(15000, 2000 * ++essaiN)); };
+}
+const etat = () => { $('etat').className = relie ? 'ok' : ''; $('etat').textContent = relie ? 'TikFinity est relié. Connecte-le à ton live et c\'est bon.' : 'TikFinity n\'est pas détecté sur cet ordinateur.'; };
+
+// --- Démo : faux spectateurs, toujours signalés par le badge DÉMO
+let robot; function demo() { const i = 1 + Math.floor(Math.random() * 30), u = { uniqueId: 'demo' + i, nickname: 'Exemple ' + i }, r = Math.random();
+  if (!J.camp.has(u.uniqueId)) chat({ ...u, comment: P[R.pays[i % R.pays.length]][0] }); else if (r < .55) like({ ...u, likeCount: 15 }); else { const g = r < .9 ? ['Rose', 1] : r < .985 ? ['Donut', 30] : ['Confettis', 100]; cadeau({ ...u, giftId: g[0], giftName: g[0], diamondCount: g[1], giftType: 2, repeatCount: g[1] === 1 ? 1 + Math.floor(Math.random() * 8) : 1 }); } }
+
+// --- Lancer, quitter
+const taille = () => { const e = Math.min(innerWidth / 1080, innerHeight / 1920); scene.style.transform = `scale(${e}) translate(-50%,-50%)`; }; addEventListener('resize', taille); taille();
+let verrou; const veille = async () => { try { if (J.on && !document.hidden) verrou = await navigator.wakeLock?.request('screen'); } catch {} }; document.addEventListener('visibilitychange', veille);
+let calme; const bouge = () => { document.body.classList.remove('calme'); clearTimeout(calme); if (J.on) calme = setTimeout(() => document.body.classList.add('calme'), 2500); }; addEventListener('pointermove', bouge); addEventListener('pointerdown', bouge);
+function lancer(d) { try { ac = ac || new AudioContext(); ac.resume(); } catch {} J.on = true; J.demo = d; J.camp.clear(); J.parle.clear(); series.clear(); meneurVu = undefined; $('fond').innerHTML = ''; $('menu').hidden = true; scene.hidden = $('quitter').hidden = false; $('demo').hidden = !d; document.body.classList.add('joue'); scrollTo(0, 0); manche(); battre(); veille(); bouge(); if (d) robot = setInterval(demo, 600); }
+$('live').onclick = () => lancer(false); $('essai').onclick = () => lancer(true);
+$('quitter').onclick = () => { J.on = false; clearInterval(robot); verrou?.release?.().catch(() => {}); scene.hidden = $('quitter').hidden = true; $('menu').hidden = false; document.body.classList.remove('joue', 'calme'); };
+menu(); relier();
+</script>
+</body>
+</html>
