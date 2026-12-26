@@ -51,7 +51,7 @@ button { font:inherit; cursor:pointer; } :focus-visible { outline:4px solid var(
 <body>
 <main id="menu">
   <h1>La bataille des pays</h1>
-  <p>Les gens écrivent leur pays dans le chat, puis leurs cadeaux et leurs likes font monter son drapeau.</p>
+  <p>Les gens écrivent leur pays dans le chat, puis leurs roses et leurs cadeaux font monter sa barre.</p>
   <h2>Pays (de 2 à 8)</h2><div class="choix" id="pays"></div>
   <h2>Durée d'une manche</h2><div class="choix" id="duree"></div>
   <h2>Son</h2><div class="choix" id="son"></div>
@@ -121,13 +121,13 @@ $('menu').addEventListener('click', e => { const b = e.target.closest('.choix bu
   const s = d.k ? `[data-k="${d.k}"]` : d.n ? `[data-n="${d.n}"]` : `[data-v="${d.v}"]`; menu(); garder(); document.querySelector(s).focus(); });
 
 // --- Partie
-const J = { on: false, demo: false, scores: {}, camp: new Map(), dons: new Map(), likes: new Map(), parle: new Map(), fin: 0, pause: 0, manche: 0 };
+const J = { on: false, demo: false, scores: {}, camp: new Map(), dons: new Map(), fin: 0, pause: 0, manche: 0 };
 const limite = (m, n) => { while (m.size > n) m.delete(m.keys().next().value); }; // le live dure longtemps : on borne la mémoire
 const court = s => { s = String(s || 'Quelqu\'un'); const l = [...s]; return l.length > 18 ? l.slice(0, 17).join('') + '…' : s; };
 const pointsTxt = n => n.toLocaleString('fr-FR') + (n > 1 ? ' points' : ' point');
 let lignes = {}, H = 0;
 function manche() {
-  J.scores = Object.fromEntries(R.pays.map(k => [k, 0])); J.dons.clear(); J.likes.clear(); J.manche++; J.fin = Date.now() + R.duree * 60000; J.pause = 0; $('gagnant').hidden = true;
+  J.scores = Object.fromEntries(R.pays.map(k => [k, 0])); J.dons.clear(); J.manche++; J.fin = Date.now() + R.duree * 60000; J.pause = 0; $('gagnant').hidden = true;
   const n = R.pays.length, pas = Math.min(870 / n, 150); H = pas - 12; lignes = {}; $('pistes').innerHTML = '';
   for (const k of R.pays) { const d = document.createElement('div'); d.className = 'piste'; d.style.height = H + 'px'; const l = Math.round((H - 26) * 1.5);
     d.innerHTML = `<div class="rail"></div><div class="barre"><i style="background:${P[k][1]}"></i></div><div class="drap" style="width:${l}px;height:${H - 26}px">${svg(k)}</div><div class="nom" style="left:${l + 36}px">${P[k][0]}<span class="coupes">${coupes[k] ? '★ ' + coupes[k] : ''}</span></div><div class="pts">0</div>`;
@@ -152,10 +152,8 @@ const quel = d => { const u = d.user || d; return { id: String(u.uniqueId || u.u
 function chat(d) {
   if (J.pause) return; const u = quel(d), k = paysDit(d.comment); if (!k) return;
   const avant = J.camp.get(u.id); J.camp.delete(u.id); J.camp.set(u.id, k); limite(J.camp, 20000);
-  const t = Date.now(); if (t - (J.parle.get(u.id) || 0) > 10000) { J.parle.delete(u.id); J.parle.set(u.id, t); limite(J.parle, 5000); marquer(k, 1); }
   if (avant !== k) annoncer(k, u.nom + ' rejoint l\'équipe');
 }
-function like(d) { const u = quel(d), k = J.camp.get(u.id); if (!k || J.pause) return; const n = (J.likes.get(u.id) || 0) + (+d.likeCount || 1); J.likes.set(u.id, n % 10); limite(J.likes, 5000); if (n >= 10) marquer(k, Math.floor(n / 10)); }
 const series = new Map(), vus = new Map();
 function cadeau(d) {
   if (d.msgId) { if (vus.has(d.msgId)) return; vus.set(d.msgId, 1); limite(vus, 3000); }
@@ -173,10 +171,10 @@ function cadeau(d) {
 function finir() {
   J.pause = Date.now() + 12000; const o = classement(), a = J.scores[o[0]], egal = a > 0 && J.scores[o[1]] === a, w = $('gagnant'), top = [...J.dons.values()].sort((x, y) => y.n - x.n)[0];
   if (a > 0 && !egal) { if (!J.demo) { coupes[o[0]] = (coupes[o[0]] || 0) + 1; garder(); } w.innerHTML = `<div class="g">${svg(o[0])}</div><h2>${P[o[0]][0]}</h2><p>gagne la manche avec ${pointsTxt(a)}</p><p id="mvp" style="margin-top:34px"></p>`; [523, 659, 784, 1047].forEach((h, i) => setTimeout(bip, i * 150, h, .3)); }
-  else w.innerHTML = `<h2 style="margin-top:300px">${a ? 'Égalité' : 'À vous de jouer'}</h2><p>${a ? 'Tout se décide à la prochaine manche' : 'Écris ton pays dans le chat pour lancer la bataille'}</p><p id="mvp"></p>`;
+  else w.innerHTML = `<h2 style="margin-top:300px">${a ? 'Égalité' : 'À vous de jouer'}</h2><p>${a ? 'Tout se décide à la prochaine manche' : 'Écris ton pays, puis envoie une rose pour lancer la bataille'}</p><p id="mvp"></p>`;
   if (top) $('mvp').textContent = 'Merci à ' + top.nom + ', le plus gros soutien'; w.hidden = false;
 }
-const AIDES = ['Écris ton pays dans le chat', '10 likes = 1 point pour ton équipe', 'Une rose = 10 points', 'Plus gros cadeau, plus de points']; let aideN = -1;
+const AIDES = ['Écris ton pays dans le chat', 'Envoie une rose : +10 points', 'Plus gros cadeau, plus de points']; let aideN = -1;
 function battre() {
   if (!J.on) return; const t = Date.now();
   if (J.pause) { if (t >= J.pause) manche(); } else if (t >= J.fin) finir();
@@ -194,20 +192,20 @@ let relie = false, essaiN = 0;
 function relier() {
   let ws; try { ws = new WebSocket('ws://localhost:21213/'); } catch { return setTimeout(relier, 15000); }
   ws.onopen = () => { relie = true; essaiN = 0; etat(); };
-  ws.onmessage = e => { if (!J.on || J.demo) return; try { const m = JSON.parse(e.data), d = m.data || {}; if (m.event === 'gift') cadeau(d); else if (m.event === 'chat') chat(d); else if (m.event === 'like') like(d); } catch (x) { console.error(x); } };
+  ws.onmessage = e => { if (!J.on || J.demo) return; try { const m = JSON.parse(e.data), d = m.data || {}; if (m.event === 'gift') cadeau(d); else if (m.event === 'chat') chat(d); } catch (x) { console.error(x); } };
   ws.onclose = () => { relie = false; etat(); setTimeout(relier, Math.min(15000, 2000 * ++essaiN)); };
 }
 const etat = () => { $('etat').className = relie ? 'ok' : ''; $('etat').textContent = relie ? 'TikFinity est relié. Connecte-le à ton live et c\'est bon.' : 'TikFinity n\'est pas détecté sur cet ordinateur.'; };
 
 // --- Démo : faux spectateurs, toujours signalés par le badge DÉMO
 let robot; function demo() { const i = 1 + Math.floor(Math.random() * 30), u = { uniqueId: 'demo' + i, nickname: 'Exemple ' + i }, r = Math.random();
-  if (!J.camp.has(u.uniqueId)) chat({ ...u, comment: P[R.pays[i % R.pays.length]][0] }); else if (r < .55) like({ ...u, likeCount: 15 }); else { const g = r < .9 ? ['Rose', 1] : r < .985 ? ['Donut', 30] : ['Confettis', 100]; cadeau({ ...u, giftId: g[0], giftName: g[0], diamondCount: g[1], giftType: 2, repeatCount: g[1] === 1 ? 1 + Math.floor(Math.random() * 8) : 1 }); } }
+  if (!J.camp.has(u.uniqueId)) chat({ ...u, comment: P[R.pays[i % R.pays.length]][0] }); else if (r < .5) { const g = r < .9 ? ['Rose', 1] : r < .985 ? ['Donut', 30] : ['Confettis', 100]; cadeau({ ...u, giftId: g[0], giftName: g[0], diamondCount: g[1], giftType: 2, repeatCount: g[1] === 1 ? 1 + Math.floor(Math.random() * 8) : 1 }); } }
 
 // --- Lancer, quitter
 const taille = () => { const e = Math.min(innerWidth / 1080, innerHeight / 1920); scene.style.transform = `scale(${e}) translate(-50%,-50%)`; }; addEventListener('resize', taille); taille();
 let verrou; const veille = async () => { try { if (J.on && !document.hidden) verrou = await navigator.wakeLock?.request('screen'); } catch {} }; document.addEventListener('visibilitychange', veille);
 let calme; const bouge = () => { document.body.classList.remove('calme'); clearTimeout(calme); if (J.on) calme = setTimeout(() => document.body.classList.add('calme'), 2500); }; addEventListener('pointermove', bouge); addEventListener('pointerdown', bouge);
-function lancer(d) { try { ac = ac || new AudioContext(); ac.resume(); } catch {} J.on = true; J.demo = d; J.camp.clear(); J.parle.clear(); series.clear(); meneurVu = undefined; $('fond').innerHTML = ''; $('menu').hidden = true; scene.hidden = $('quitter').hidden = false; $('demo').hidden = !d; document.body.classList.add('joue'); scrollTo(0, 0); manche(); battre(); veille(); bouge(); if (d) robot = setInterval(demo, 600); }
+function lancer(d) { try { ac = ac || new AudioContext(); ac.resume(); } catch {} J.on = true; J.demo = d; J.camp.clear(); series.clear(); meneurVu = undefined; $('fond').innerHTML = ''; $('menu').hidden = true; scene.hidden = $('quitter').hidden = false; $('demo').hidden = !d; document.body.classList.add('joue'); scrollTo(0, 0); manche(); battre(); veille(); bouge(); if (d) robot = setInterval(demo, 600); }
 $('live').onclick = () => lancer(false); $('essai').onclick = () => lancer(true);
 $('quitter').onclick = () => { J.on = false; clearInterval(robot); verrou?.release?.().catch(() => {}); scene.hidden = $('quitter').hidden = true; $('menu').hidden = false; document.body.classList.remove('joue', 'calme'); };
 menu(); relier();

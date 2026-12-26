@@ -84,14 +84,24 @@ async function charger() {
   S.restos = ok(r).filter(x => !x.archive && (tout() || miens.has(x.id))); const vus = new Set(S.restos.map(x => x.id)); S.cams = ok(c).filter(c => vus.has(c.restaurant_id));
   const ids = new Set(S.cams.map(c => c.id)); S.nb = {}; for (const e of ok(x)) if (ids.has(e.camera_id)) S.nb[e.camera_id] = (S.nb[e.camera_id] || 0) + 1;
 }
+// Vidéo laissée en pause sur cet appareil
+async function pause() {
+  try {
+    const b = await new Promise((ok, no) => { const r = indexedDB.open('surv-video', 1); r.onupgradeneeded = () => { r.result.createObjectStore('film', { keyPath: 'cle' }); r.result.createObjectStore('point', { keyPath: 'cle' }); }; r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
+    const l = await new Promise((ok, no) => { const r = b.transaction('point').objectStore('point').getAll(); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
+    for (const p of l) if (Date.now() - p.le > 7 * 864e5) { const t = b.transaction(['point', 'film'], 'readwrite'); t.objectStore('point').delete(p.cle); t.objectStore('film').delete(p.cle); }
+    b.close(); return l.filter(p => Date.now() - p.le < 7 * 864e5 && S.cams.some(c => c.cle === p.cle));
+  } catch (e) { console.error(e); return []; }
+}
 let tour = 0;
-async function afficher() { const t = ++tour; try { await charger(); if (t !== tour) return; S.ecran === 'accueil' ? accueil() : S.ecran === 'recap' ? await recap(t) : await etab(t); } catch (e) { if (t === tour) panne(e); } }
+async function afficher() { const t = ++tour; try { await charger(); S.pauses = await pause(); if (t !== tour) return; S.ecran === 'accueil' ? accueil() : S.ecran === 'recap' ? await recap(t) : await etab(t); } catch (e) { if (t === tour) panne(e); } }
 
 function accueil() {
   entete('Surveillance', tout() ? 'Tous les restaurants' : 'Les caisses de tes restaurants');
   const total = Object.values(S.nb).reduce((a, b) => a + b, 0), on = S.cams.filter(marche).length;
   const camsDe = r => S.cams.filter(c => c.restaurant_id === r.id), tri = [...S.restos].sort((a, b) => camsDe(b).length - camsDe(a).length);
   app.innerHTML = `${S.sup ? `<div class="chips" role="group" aria-label="Vue" style="margin-bottom:14px">${[['super', 'Super admin'], ['admin', 'Admin']].map(([k, n]) => `<button class="chip" data-vue="${k}" aria-pressed="${S.vue === k}">${n}</button>`).join('')}</div>` : ''}<button class="carte resume" id="r"><span class="grand">${total}</span><span class="pousse"><b>${total ? 'À regarder ce soir' : 'Rien à signaler'}</b>${total > 1 ? 'extraits' : 'extrait'} depuis 6 h</span></button>
+    ${(S.pauses || []).map(p => `<a class="btn" style="margin-top:14px" href="poste.html?r=${S.cams.find(c => c.cle === p.cle).restaurant_id}#${esc(p.cle)}">Reprendre l'analyse à ${Math.floor(100 * p.t / p.D)} %<br><span style="font-size:15px;font-weight:600">${esc(p.nom)}, ${esc(p.ou)}</span></a>`).join('')}
     <p class="rec ${on ? 'on' : ''}" style="margin:14px 0 0">${S.cams.length ? (on ? pl(on, 'caméra') + ' en marche sur ' + S.cams.length : 'Aucune caméra en marche') : 'Aucune caméra installée'}</p>
     <h2>Choisis l'établissement</h2>${tri.length ? '' : '<div class="vide"><p>Tu n\'es administrateur d\'aucun restaurant.</p></div>'}<div class="grille">${tri.map(r => { const c = camsDe(r), n = c.reduce((a, x) => a + (S.nb[x.id] || 0), 0), m = c.filter(marche).length;
       return `<button class="carte" data-r="${r.id}" ${ferme(r) ? 'disabled style="opacity:.6"' : ''}><span class="ico">${CAM}</span><span class="pousse"><b>${esc(r.nom)}</b><span class="gris">${esc(r.ville)}</span><br>${r.surv_bloque || ferme(r) ? `<b style="color:var(--rouge);font-size:16px">Bloqué</b>` : ''}${ferme(r) ? '<span class="gris">Contacte le responsable.</span>' : c.length ? `<span class="rec ${m ? 'on' : ''}">${m ? m + ' en marche sur ' + c.length : pl(c.length, 'caméra') + ' à l\'arrêt'}</span>` : '<span class="gris">Ajouter une caméra</span>'}</span>${n ? `<span class="pastille" aria-label="${pl(n, 'extrait')}">${n}</span>` : ''}</button>`; }).join('')}</div>

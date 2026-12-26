@@ -107,12 +107,12 @@ function envoyer() { return envoi ??= (async () => {
 })().catch(e => { console.error(e); return false; }).finally(() => { envoi = null; }); }
 let garde = Promise.resolve();
 function finir() {
-  if (!attente) return; const a = attente, f = mode === 'video'; attente = null;
+  if (!attente) return; const a = attente, f = mode === 'video'; attente = null; depots++;
   garde = garde.then(async () => {
     const bufs = await Promise.all(a.images.map(i => i.blob.arrayBuffer())), tete = new TextEncoder().encode(JSON.stringify(a.images.map((i, k) => [i.t, bufs[k].byteLength]))), n = new Uint8Array(4); new DataView(n.buffer).setUint32(0, tete.length);
-    await tx('readwrite', s => s.put({ id: crypto.randomUUID(), cle, genre: a.genre, pris_le: new Date(f ? Date.now() : a.t).toISOString(), position: f ? a.t : null, fichier: f ? a.fichier : null, vignette: a.image.blob, bin: new Blob([n, tete, ...bufs]) }));
+    await tx('readwrite', s => s.put({ id: crypto.randomUUID(), cle, genre: a.genre, pris_le: new Date(f ? Date.now() : a.t).toISOString(), position: f ? a.t : null, fichier: f ? a.fichier : null, vignette: a.image.blob, bin: new Blob([n, tete, ...bufs]) })); depots--;
     if (!await envoyer() && !await envoyer()) dire('Internet ne répond pas. L\'extrait est gardé ici et partira tout seul.', true);
-  }).catch(e => { console.error(e); dire('Un extrait n\'a pas pu être gardé sur cet ordinateur.', true); });
+  }).catch(e => { depots = 0; console.error(e); dire('Un extrait n\'a pas pu être gardé sur cet ordinateur.', true); });
 }
 
 // --- Détection
@@ -148,7 +148,8 @@ async function image(at) {
   const f = { t: at, blob: await new Promise(ok => petit.toBlob(ok, 'image/jpeg', .62)) };
   if (attente) { attente.images.push(f); if (at - attente.t >= APRES) finir(); }
   anneau.push(f); while (anneau.length && at - anneau[0].t > AVANT) anneau.shift();
-  if (res.alert && !attente) attente = { t: at, genre: res.alert, images: anneau.slice(), image: f, fichier: $('fichier').files[0]?.name || null }; else if (res.alert === 'poche') attente.genre = 'poche';
+  if (at <= depuis) res.alert = null;
+  if (res.alert && !attente) attente = { t: at, genre: res.alert, images: anneau.slice(), image: f, fichier: filmNom }; else if (res.alert === 'poche') attente.genre = 'poche';
 }
 function dessiner() {
   const W = vue.width, H = vue.height, u = W / 640; if (video.readyState > 1) g.drawImage(video, 0, 0, W, H);
@@ -217,7 +218,7 @@ async function direct(auto) {
     $('go').disabled = false; return false;
   }
 }
-$('go').onclick = () => { if (lancer) return lancer(); if (relance) { relance = false; retenir({ auto: false }); arreter(); signe(); return dire('Surveillance arrêtée.'); } if (mode) { const v = mode === 'video'; arreter(); if (!v) { retenir({ auto: false }); signe(); } dire(v ? 'Analyse arrêtée.' : 'Surveillance arrêtée.'); } else if (cam.type !== 'webcam' && !conf.relie) reglage(); else direct(); };
+$('go').onclick = () => { if (lancer) return lancer(); if (relance) { relance = false; retenir({ auto: false }); arreter(); signe(); return dire('Surveillance arrêtée.'); } if (mode) { const v = mode === 'video'; arreter(); if (v) oublier(); if (!v) { retenir({ auto: false }); signe(); } dire(v ? 'Analyse arrêtée.' : 'Surveillance arrêtée.'); } else if (cam.type !== 'webcam' && !conf.relie) reglage(); else direct(); };
 $('cam').onchange = async () => { retenir({ webcam: $('cam').value }); if (mode === 'direct') { arreter(); await direct(); } };
 
 // --- Relier une Dahua ou un lien
@@ -227,29 +228,61 @@ $('reg').onclick = () => { $('err').textContent = ''; reglage(); }; $('non').onc
 $('yaml').onclick = () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['api:\n  listen: "127.0.0.1:1984"\n  origin: "*"\nrtsp:\n  listen: ""\n'], { type: 'application/yaml' })); a.download = 'go2rtc.yaml'; a.click(); };
 $('fm').onsubmit = async e => { e.preventDefault(); const b = e.submitter; b.disabled = true; retenir({ mdp: $('pw').value, qual: +$('qual').value }); if (mode) arreter(); $('err').textContent = ''; b.textContent = 'Connexion'; if (await direct()) retenir({ relie: true }); b.disabled = false; b.textContent = 'Relier et démarrer'; };
 
-// --- Vidéo enregistrée
-$('fichier').onchange = async () => {
-  const f = $('fichier').files[0]; if (!f || mode) return; const url = URL.createObjectURL(f);
+// --- Vidéo enregistrée. Elle est copiée sur l'appareil pendant l'analyse : si on quitte le site, on reprend au même endroit
+let filmNom = null, depuis = -1, depots = 0, verrou = null;
+const cave = new Promise((ok, no) => { const r = indexedDB.open('surv-video', 1); r.onupgradeneeded = () => { r.result.createObjectStore('film', { keyPath: 'cle' }); r.result.createObjectStore('point', { keyPath: 'cle' }); }; r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); }); cave.catch(() => {});
+const range = async (quoi, m, f) => { const b = await cave; return new Promise((ok, no) => { const t = b.transaction(quoi, m), r = f(t.objectStore(quoi)); t.oncomplete = () => ok(r.result); t.onerror = t.onabort = () => no(t.error); }); };
+const oublier = async () => { try { await range('point', 'readwrite', s => s.delete(cle)); await range('film', 'readwrite', s => s.delete(cle)); } catch (e) { console.error(e); } };
+const eveil = async () => { try { if (mode === 'video' && !document.hidden) verrou = await navigator.wakeLock?.request('screen'); } catch {} };
+let reveil = null; document.addEventListener('visibilitychange', () => { if (!document.hidden) { eveil(); reveil?.(); } });
+const canal = new MessageChannel(); let souffle = null; canal.port1.onmessage = () => souffle?.(); // pas ralenti quand l'onglet est caché, contrairement à setTimeout
+const respirer = () => new Promise(ok => { souffle = ok; canal.port2.postMessage(0); });
+const aller = t => new Promise(ok => { // si le téléphone s'est endormi pendant le déplacement, on redemande l'image
+  let i = setInterval(() => { if (!document.hidden) redire(); }, 5000); const fin = () => { clearInterval(i); reveil = null; video.onseeked = null; ok(); }, redire = () => { video.currentTime = t; };
+  video.onseeked = fin; reveil = redire; redire(); if (!video.seeking && video.readyState > 1) fin(); });
+const ouvrirFilm = url => new Promise((ok, no) => { video.onloadeddata = ok; video.onerror = () => no(Object.assign(new Error(), { name: 'Format' })); video.srcObject = null; video.src = url; video.load(); });
+async function analyser(f, point) {
+  if (!f || mode) return; const url = URL.createObjectURL(f); let garde1 = !!point, moi = -1;
   try {
-    $('go').disabled = true; await charger();
-    await new Promise((ok, no) => { video.onloadeddata = ok; video.onerror = () => no(Object.assign(new Error(), { name: 'Format' })); video.srcObject = null; video.src = url; video.load(); });
-    debut('video'); zones(); $('go').disabled = false;
-    if (!zone) { // les zones d'abord, pour ne pas analyser la vidéo deux fois
+    $('go').disabled = true; await charger(); const pret = ouvrirFilm(url);
+    if (point && !await Promise.race([pret.then(() => true), new Promise(ok => setTimeout(ok, 6000, false))])) { // certains iPhone attendent qu'on touche l'écran
+      $('go').disabled = false; $('go').textContent = 'Reprendre l\'analyse'; dire('Touche « Reprendre l\'analyse » pour continuer.');
+      await new Promise(ok => { lancer = () => { video.play().then(() => video.pause(), () => {}); ok(); }; }); lancer = null;
+    }
+    await pret; filmNom = point ? point.fichier : f.name; depuis = point ? point.t : -1; debut('video'); zones(); $('go').disabled = false;
+    if (!zone && !point) { // les zones d'abord, pour ne pas analyser la vidéo deux fois
       await new Promise(ok => { video.onseeked = ok; video.currentTime = Math.min(.1, video.duration / 2); setTimeout(ok, 3000); });
       taille(); dessiner(); $('go').textContent = 'Lancer l\'analyse'; $('go').className = 'btn'; etat('Prête');
       dire('Touche « Tracer la caisse » et entoure la caisse avec ton doigt. Fais pareil avec « Tracer le client ». Puis touche « Lancer l\'analyse ».');
       await new Promise(ok => { lancer = ok; }); lancer = null; tracer(null); $('go').textContent = 'Arrêter l\'analyse'; $('go').className = 'btn noir';
     }
-    const moi = tour, D = video.duration; let n = 0;
-    $('barre').hidden = false; etat('Analyse', true); dire(zone ? 'Analyse en cours.' : 'Sans zone de caisse, seules les poches sont surveillées. Trace la zone, puis relance la vidéo.');
-    for (let t = 0; t < D && moi === tour; t += TICK / 1000) {
-      await new Promise(ok => { video.onseeked = ok; video.currentTime = t; if (t === 0 && !video.seeking) ok(); }); if (moi !== tour) break;
-      const a = attente; await image(Math.round(t * 1000)); if (attente && attente !== a) n++; $('barre').firstChild.style.width = 100 * t / D + '%'; await new Promise(ok => setTimeout(ok));
+    moi = tour; const D = video.duration; let n = point?.n || 0, dit = 0, essais = point?.essais || 0;
+    const noter = t => range('point', 'readwrite', s => s.put({ cle, t, n, D: D * 1000, essais, fichier: filmNom, nom: cam.nom, ou: cam.restaurant + ', ' + cam.ville, r: venu, le: Date.now() }));
+    const texte = () => (zone ? 'Analyse en cours.' : 'Sans zone de caisse, seules les poches sont surveillées.') + (garde1 ? ' Tu peux quitter : elle se met en pause et reprend ici quand tu reviens.' : '');
+    $('barre').hidden = false; etat('Analyse', true); eveil(); dire(texte());
+    if (!point) { navigator.storage?.persist?.().catch(() => {}); dire(texte() + ' Attends un instant avant de quitter, la vidéo se prépare.');
+      range('film', 'readwrite', s => s.put({ cle, film: f })).then(() => noter(Math.round(video.currentTime * 1000))).then(async () => { if (moi !== tour) return oublier(); garde1 = true; dire(texte()); }, e => { console.error(e); if (moi === tour) dire('Analyse en cours. Cette vidéo est trop lourde pour être mise en pause : reste sur la page.', true); }); }
+    // On repart 10 secondes avant pour retrouver les mains ; ce qui a déjà été vu n'est pas signalé deux fois
+    for (let t = Math.max(0, depuis / 1000 - 10); t < D && moi === tour; t += TICK / 1000) {
+      await aller(t); if (moi !== tour) break; const ms = Math.round(t * 1000);
+      const a = attente; await image(ms); if (attente && attente !== a) n++; $('barre').firstChild.style.width = 100 * t / D + '%'; $('etat').textContent = 'Analyse ' + Math.floor(100 * t / D) + ' %';
+      if (garde1 && !attente && !depots && ms > depuis && Date.now() - dit > 2000) { dit = Date.now(); essais = 0; noter(ms).catch(console.error); }
+      await respirer();
     }
-    if (moi === tour) { arreter(); dire('Envoi des extraits.'); await garde; if ($('msg').className !== 'erreur') dire(n ? `Analyse finie : ${n} extrait${n > 1 ? 's' : ''} dans le récap du responsable.` : 'Analyse finie : rien à signaler.'); }
-  } catch (e) { console.error(e); arreter(); dire(e.name === 'Format' ? 'Cette vidéo ne se lit pas ici. Exporte-la en MP4 depuis DMSS.' : 'L\'analyse n\'a pas pu se faire. Recharge la page.', true); }
-  $('go').disabled = false; $('fichier').value = ''; URL.revokeObjectURL(url);
-};
+    if (moi === tour) { arreter(); dire('Envoi des extraits.'); await garde; await oublier(); if ($('msg').className !== 'erreur') dire(n ? `Analyse finie : ${n} extrait${n > 1 ? 's' : ''} dans le récap du responsable.` : 'Analyse finie : rien à signaler.'); }
+  } catch (e) {
+    console.error(e); const p = garde1 && e.name !== 'Format' && (moi === -1 || moi === tour) ? await range('point', 'readonly', s => s.get(cle)).catch(() => null) : null;
+    if (p && p.essais < 3) { attente = null; await range('point', 'readwrite', s => s.put({ ...p, essais: p.essais + 1 })).catch(() => {}); return location.reload(); } // le téléphone a coupé la détection : on repart du dernier point
+    arreter(); if (e.name === 'Format') await oublier(); dire(e.name === 'Format' ? 'Cette vidéo ne se lit pas ici. Exporte-la en MP4 depuis DMSS.' : 'L\'analyse n\'a pas pu se faire. Recharge la page.', true);
+  }
+  verrou?.release?.().catch(() => {}); depuis = -1; $('go').disabled = false; $('fichier').value = ''; URL.revokeObjectURL(url);
+}
+$('fichier').onchange = () => analyser($('fichier').files[0]);
+async function reprendreFilm() {
+  const p = await range('point', 'readonly', s => s.get(cle)).catch(() => null); if (!p) return false;
+  const f = await range('film', 'readonly', s => s.get(cle)).catch(() => null); if (!f) { await oublier(); return false; }
+  dire('Reprise de l\'analyse à ' + Math.floor(100 * p.t / p.D) + ' %.'); analyser(f.film, p); return true;
+}
 
 // --- Zones
 const zones = () => { $('zx').hidden = !zone && !client; };
@@ -275,6 +308,7 @@ $('scene').onpointercancel = () => { depart = glisse = null; };
   if (r.error) { dire(''); $('refus').hidden = false; $('refus').firstChild.textContent = 'Internet ne répond pas. Nouvel essai dans quelques secondes.'; return setTimeout(() => location.reload(), 15000); }
   if (!r.data) { $('refus').hidden = false; return; }
   cam = r.data; zone = cam.zones.zone || null; client = cam.zones.client || null; $('sens').value = cam.sensibilite; $('nom').textContent = cam.nom; $('ou').textContent = cam.restaurant + ', ' + cam.ville; $('reg').hidden = cam.type === 'webcam'; $('poste').hidden = false; envoyer();
+  if (await reprendreFilm()) return;
   if (conf.auto && !await direct('ouverture')) reprendre(); // la page a été rechargée pendant la surveillance
 })();
 </script>
