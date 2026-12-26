@@ -13,7 +13,7 @@
 <link rel="apple-touch-icon" href="../icon-180.png">
 <link rel="icon" type="image/png" href="../icon-192.png">
 <title>CROUSTI-KING Surveillance</title>
-<link rel="stylesheet" href="style.css?v=2">
+<link rel="stylesheet" href="style.css?v=3">
 <script src="../config.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 </head>
@@ -79,7 +79,7 @@ function panne(e) { console.error(e); app.innerHTML = '<div class="vide"><p>Les 
 
 async function charger() {
   const [a, b] = bornes(service());
-  const [r, c, x, m] = await Promise.all([db.from('restaurants').select('id,nom,ville,archive,bloque,surv_bloque').order('nom'), db.from('surv_cameras').select('*').order('cree_le'), db.from('surv_extraits').select('camera_id').gte('pris_le', a).lt('pris_le', b), db.from('acces_restaurants').select('restaurant_id').eq('profil_id', S.moi).eq('role', 'admin')]);
+  const [r, c, x, m] = await Promise.all([db.from('restaurants').select('id,nom,ville,archive,bloque,surv_bloque').order('nom'), db.from('surv_cameras').select('*').order('cree_le'), db.from('surv_extraits').select('camera_id').neq('genre', 'angle').gte('pris_le', a).lt('pris_le', b), db.from('acces_restaurants').select('restaurant_id').eq('profil_id', S.moi).eq('role', 'admin')]);
   const miens = new Set(ok(m).map(a => a.restaurant_id));
   S.restos = ok(r).filter(x => !x.archive && (tout() || miens.has(x.id))); const vus = new Set(S.restos.map(x => x.id)); S.cams = ok(c).filter(c => vus.has(c.restaurant_id));
   const ids = new Set(S.cams.map(c => c.id)); S.nb = {}; for (const e of ok(x)) if (ids.has(e.camera_id)) S.nb[e.camera_id] = (S.nb[e.camera_id] || 0) + 1;
@@ -116,19 +116,23 @@ async function extraits(cams) {
   if (!cams.length) return []; const [a, b] = bornes(S.jour);
   const l = ok(await db.from('surv_extraits').select('*').in('camera_id', cams.map(c => c.id)).gte('pris_le', a).lt('pris_le', b).order('pris_le', { ascending: false }).limit(200));
   if (l.length) { const u = ok(await db.storage.from('surveillance').createSignedUrls(l.map(x => x.chemin + '.jpg'), 3600)); l.forEach((x, i) => x.img = u[i].signedUrl); }
+  // Les autres angles d'un même moment se rangent sous leur alerte
+  const lieu = x => S.cams.find(c => c.id === x.camera_id)?.restaurant_id, ecart = (a, b) => Math.abs(new Date(a.pris_le) - new Date(b.pris_le));
+  for (const x of l) if (x.genre === 'angle') { const p = l.filter(y => y.genre !== 'angle' && y.position_ms == null && y.camera_id !== x.camera_id && lieu(y) === lieu(x) && ecart(x, y) < 3000).sort((a, b) => ecart(x, a) - ecart(x, b))[0]; if (p) { (p.angles ??= []).push(x); x.range = true; } }
   return l;
 }
 const blocJour = () => `<div style="max-width:240px"><label for="jour">Journée</label><input type="date" id="jour" value="${S.jour}" max="${service()}"></div>`;
-const blocExtraits = (l, resto) => l.length ? `<div class="grille" style="margin-top:14px">${l.map((x, i) => { const c = S.cams.find(c => c.id === x.camera_id), s = Math.round((x.position_ms || 0) / 1000);
-  return `<article class="carte extrait"><button class="vue" data-v="${i}" aria-label="Voir l'extrait"><img src="${esc(x.img)}" alt="" loading="lazy"></button><div class="bas"><b>${x.position_ms == null ? new Date(x.pris_le).toLocaleTimeString('fr-FR') : 'À ' + Math.floor(s / 60) + ' min ' + p2(s % 60) + ' s de la vidéo'}</b><span class="genre">${x.genre === 'main' ? 'Main restée fermée après la caisse' : 'Main vers la poche'}</span><br><span class="gris">${resto ? esc(nomR(S.restos.find(r => r.id === c.restaurant_id))) + '<br>' : ''}${esc(c.nom)}${x.fichier ? ', vidéo ' + esc(x.fichier) : ''}</span>
+const blocExtraits = (l, resto) => l.length ? `<div class="grille" style="margin-top:14px">${l.map((x, i) => { if (x.range) return ''; const c = S.cams.find(c => c.id === x.camera_id), s = Math.round((x.position_ms || 0) / 1000);
+  return `<article class="carte extrait"><button class="vue" data-v="${i}" aria-label="Voir l'extrait"><img src="${esc(x.img)}" alt="" loading="lazy"></button><div class="bas"><b>${x.position_ms == null ? new Date(x.pris_le).toLocaleTimeString('fr-FR') : 'À ' + Math.floor(s / 60) + ' min ' + p2(s % 60) + ' s de la vidéo'}</b><span class="genre">${{ main: 'Main restée fermée après la caisse', angle: 'Autre angle d\'une alerte' }[x.genre] || 'Main vers la poche'}</span><br><span class="gris">${resto ? esc(nomR(S.restos.find(r => r.id === c.restaurant_id))) + '<br>' : ''}${esc(c.nom)}${x.fichier ? ', vidéo ' + esc(x.fichier) : ''}</span>
+  ${(x.angles || []).map(a => `<button class="angle" data-v="${l.indexOf(a)}"><img src="${esc(a.img)}" alt="" loading="lazy"><span>Autre angle<br><b>${esc(S.cams.find(c => c.id === a.camera_id).nom)}</b></span></button>`).join('')}
   <div class="rang">${x.garde ? '<span class="garde">Gardé</span>' : ''}<button class="mini" data-g="${i}">${x.garde ? 'Ne plus garder' : 'Garder'}</button>${x.garde || !S.sup ? '' : `<button class="mini rouge" data-s="${i}">Supprimer</button>`}</div></div></article>`; }).join('')}</div>`
   : `<div class="vide" style="margin-top:14px"><p style="margin:0 auto">Aucun extrait pour cette journée.</p></div>`;
 function brancher(l) {
   $('jour').onchange = e => { if (e.target.value) { S.jour = e.target.value; afficher(); } };
   const sur = (k, f) => app.querySelectorAll(`[data-${k}]`).forEach(b => b.onclick = async () => { b.disabled = true; try { await f(l[b.dataset[k]]); } catch (e) { console.error(e); message('Ça n\'a pas marché', 'Vérifie internet et réessaie.'); } b.disabled = false; });
   sur('v', lire);
-  sur('g', async x => { ok(await db.from('surv_extraits').update({ garde: !x.garde }).eq('id', x.id)); await afficher(); });
-  sur('s', async x => { await effacer([x]); await afficher(); });
+  sur('g', async x => { ok(await db.from('surv_extraits').update({ garde: !x.garde }).in('id', [x, ...(x.angles || [])].map(y => y.id))); await afficher(); });
+  sur('s', async x => { await effacer([x, ...(x.angles || [])]); await afficher(); });
 }
 async function recap(t) {
   entete('Récap de la journée', tout() ? 'Tous les restaurants' : 'Tes restaurants', true);

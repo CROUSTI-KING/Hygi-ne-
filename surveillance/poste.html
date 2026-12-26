@@ -7,7 +7,7 @@
 <meta name="theme-color" content="#111111">
 <link rel="icon" type="image/png" href="../icon-192.png">
 <title>Caméra de caisse, CROUSTI-KING Surveillance</title>
-<link rel="stylesheet" href="style.css?v=2">
+<link rel="stylesheet" href="style.css?v=3">
 <style>
 .poste { display:grid; grid-template-columns:minmax(0,1.9fr) minmax(0,1fr); gap:18px; align-items:start; }
 #scene { position:relative; background:#111; border:2px solid var(--n); border-radius:18px; overflow:hidden; aspect-ratio:16/9; }
@@ -149,8 +149,12 @@ async function image(at) {
   if (attente) { attente.images.push(f); if (at - attente.t >= APRES) finir(); }
   anneau.push(f); while (anneau.length && at - anneau[0].t > AVANT) anneau.shift();
   if (at <= depuis) res.alert = null;
-  if (res.alert && !attente) attente = { t: at, genre: res.alert, images: anneau.slice(), image: f, fichier: filmNom }; else if (res.alert === 'poche') attente.genre = 'poche';
+  if (res.alert && !attente) { attente = { t: at, genre: res.alert, images: anneau.slice(), image: f, fichier: filmNom }; if (mode === 'direct') angles?.postMessage({ cle, lieu: lieu(), t: at }); }
+  else if (res.alert === 'poche' || res.alert && attente.genre === 'angle') attente.genre = res.alert;
 }
+// Quand une caméra voit un geste, les autres onglets du même restaurant gardent le même moment
+const lieu = () => cam.restaurant + '|' + cam.ville, angles = 'BroadcastChannel' in window ? new BroadcastChannel('surv-angles') : null;
+if (angles) angles.onmessage = ({ data: m }) => { if (mode === 'direct' && !attente && anneau.length && m.cle !== cle && m.lieu === lieu()) attente = { t: m.t, genre: 'angle', images: anneau.slice(), image: anneau[anneau.length - 1], fichier: null }; };
 function dessiner() {
   const W = vue.width, H = vue.height, u = W / 640; if (video.readyState > 1) g.drawImage(video, 0, 0, W, H);
   for (const [z, n] of [[trace === 'caisse' && glisse || zone, 'Caisse'], [trace === 'client' && glisse || client, 'Client']]) if (z) { g.lineWidth = 3 * u; g.strokeStyle = '#FFC400'; g.setLineDash(n === 'Client' ? [8 * u, 6 * u] : []); g.strokeRect(z.x * W, z.y * H, z.w * W, z.h * H); g.setLineDash([]); g.font = `700 ${14 * u}px Helvetica,Arial,sans-serif`; const l = g.measureText(n).width + 12 * u, y = Math.max(0, z.y * H - 21 * u); g.fillStyle = '#FFC400'; g.fillRect(z.x * W - 1.5 * u, y, l, 21 * u); g.fillStyle = '#111'; g.fillText(n, z.x * W + 5 * u, y + 15 * u); }
