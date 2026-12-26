@@ -77,7 +77,9 @@ const LIB = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.5.0', MOD = 
 const venu = new URLSearchParams(location.search).get('r'); if (/^[0-9a-f-]{36}$/.test(venu || '')) { $('retour').href = './#' + venu; $('retour').hidden = false; } // ouvert depuis le site, pas sur l'ordinateur de la caisse
 const cle = location.hash.slice(1), CONF = 'surv-' + cle;
 const vue = $('vue'), g = vue.getContext('2d'), video = document.createElement('video'); video.muted = true; video.playsInline = true;
-const petit = document.createElement('canvas'), pg = petit.getContext('2d');
+// petit : images de l'extrait. vu : image réduite donnée à la détection, pour ne pas envoyer la pleine définition à chaque passage
+const petit = document.createElement('canvas'), pg = petit.getContext('2d'), vu = document.createElement('canvas'), vg = vu.getContext('2d'), nette = document.createElement('canvas'), PAS = 180; let garde2 = -1e9;
+const enJpeg = (c, q) => new Promise(ok => c.toBlob(ok, 'image/jpeg', q));
 const TICK = 125, AVANT = 5000, APRES = 4000, det = createDetector();
 let cam = null, zone = null, client = null, pose = null, main = null, toCPU = null, flux = null, pc = null, mode = null, tour = 0, stamp = 0, cadence = 100, lent = false;
 let lancer = null, anneau = [], attente = null, mains = [], occupe = false, trace = null, glisse = null, depart = null, dernier = { t: 0, at: 0 }, relance = false;
@@ -138,18 +140,21 @@ function closed(W, E, torse) {
 }
 function taille() {
   const W = video.videoWidth, H = video.videoHeight;
-  if (vue.width !== W || vue.height !== H) { vue.width = W; vue.height = H; $('scene').style.aspectRatio = W + '/' + H; petit.width = Math.min(640, W); petit.height = Math.round(petit.width * H / W); }
+  const l = Math.min(1280, W), h = Math.round(l * H / W);
+  if (vue.width !== l || vue.height !== h) { vue.width = nette.width = l; vue.height = nette.height = h; $('scene').style.aspectRatio = W + '/' + H; for (const [c, m] of [[petit, 960], [vu, 640]]) { c.width = Math.min(m, W); c.height = Math.round(c.width * H / W); } }
 }
 async function image(at) {
   const W = video.videoWidth, H = video.videoHeight; if (!W) return; taille();
   stamp = Math.max(stamp + 1, Math.round(performance.now()));
-  const r = pose.detectForVideo(video, stamp), res = det.step(r.landmarks, at, W / H, { sens: $('sens').value, zone, client, closed }); r.close?.();
-  mains = res.hands; dessiner(); pg.drawImage(video, 0, 0, petit.width, petit.height);
-  const f = { t: at, blob: await new Promise(ok => petit.toBlob(ok, 'image/jpeg', .62)) };
-  if (attente) { attente.images.push(f); if (at - attente.t >= APRES) finir(); }
-  anneau.push(f); while (anneau.length && at - anneau[0].t > AVANT) anneau.shift();
-  if (at <= depuis) res.alert = null;
-  if (res.alert && !attente) { attente = { t: at, genre: res.alert, images: anneau.slice(), image: f, fichier: filmNom }; if (mode === 'direct') angles?.postMessage({ cle, lieu: lieu(), t: at }); }
+  vg.drawImage(video, 0, 0, vu.width, vu.height); const r = pose.detectForVideo(vu, stamp), res = det.step(r.landmarks, at, W / H, { sens: $('sens').value, zone, client, closed }); r.close?.();
+  mains = res.hands; if (!document.hidden) dessiner(); if (at <= depuis) res.alert = null;
+  let f = null;
+  if (res.alert || at - garde2 >= PAS || at < garde2) {
+    garde2 = at; pg.drawImage(video, 0, 0, petit.width, petit.height); if (res.alert && !attente) nette.getContext('2d').drawImage(video, 0, 0, nette.width, nette.height);
+    f = { t: at, blob: await enJpeg(petit, .66) }; anneau.push(f); while (anneau.length && at - anneau[0].t > AVANT) anneau.shift();
+  }
+  if (attente) { if (f) attente.images.push(f); if (at - attente.t >= APRES) finir(); }
+  if (res.alert && !attente) { attente = { t: at, genre: res.alert, images: anneau.slice(), image: { t: at, blob: await enJpeg(nette, .82) }, fichier: filmNom }; if (mode === 'direct') angles?.postMessage({ cle, lieu: lieu(), t: at }); }
   else if (res.alert === 'poche' || res.alert && attente.genre === 'angle') attente.genre = res.alert;
 }
 // Quand une caméra voit un geste, les autres onglets du même restaurant gardent le même moment
