@@ -69,7 +69,7 @@ code { background:var(--l); padding:2px 6px; border-radius:6px; overflow-wrap:an
  <p class="gris" style="margin-top:12px">Si Chrome demande l'accès au réseau local ou aux applications de cet appareil, accepte.</p>
  <p class="erreur" id="err" role="alert"></p><button class="btn">Relier et démarrer</button><button type="button" class="btn clair" id="non">Annuler</button></form>
 </dialog>
-<script src="detect.js"></script>
+<script src="detect.js?v=2"></script>
 <script type="module">
 const $ = id => document.getElementById(id);
 const db = supabase.createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { persistSession: false, autoRefreshToken: false, storageKey: 'surv-poste' } });
@@ -297,7 +297,7 @@ $('scene').onpointerdown = e => { if (trace) { depart = ici(e); $('scene').setPo
 $('scene').onpointermove = e => { if (!depart) return; const p = ici(e); glisse = { x: Math.min(p.x, depart.x), y: Math.min(p.y, depart.y), w: Math.abs(p.x - depart.x), h: Math.abs(p.y - depart.y) }; dessiner(); };
 $('scene').onpointerup = () => {
   if (!depart) return; depart = null;
-  if (glisse && glisse.w > .03 && glisse.h > .03) { const k = trace === 'client', z = Object.fromEntries(Object.entries(glisse).map(([a, v]) => [a, +v.toFixed(4)])); if (k) client = z; else zone = z; tracer(null); zones(); dire(k ? 'Zone client enregistrée.' : client ? 'Zone de la caisse enregistrée.' : 'Zone de la caisse enregistrée. Trace aussi le client, sinon chaque rendu de monnaie peut être signalé.'); regler(); }
+  if (glisse && glisse.w > .03 && glisse.h > .03) { const k = trace === 'client', z = Object.fromEntries(Object.entries(glisse).map(([a, v]) => [a, +v.toFixed(4)])); if (k) client = z; else zone = z; tracer(null); zones(); dire(!k && z.w * z.h > .12 ? 'Zone enregistrée, mais elle est grande : trace seulement le tiroir, sinon tu auras trop d\'alertes.' : k ? 'Zone client enregistrée.' : client ? 'Zone de la caisse enregistrée.' : 'Zone de la caisse enregistrée. Trace aussi le client, sinon chaque rendu de monnaie peut être signalé.'); regler(); }
   glisse = null; dessiner();
 };
 $('scene').onpointercancel = () => { depart = glisse = null; };

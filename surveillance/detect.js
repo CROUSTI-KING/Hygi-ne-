@@ -1,7 +1,7 @@
 // Repère une main qui va vers une poche, ou qui garde quelque chose après la caisse. Ne connaît ni l'écran ni la caméra : seulement des points et des heures (ms).
 // Points MediaPipe : 11/12 épaules, 13/14 coudes, 15/16 poignets, 19/20 index, 23/24 hanches.
 const SENS = { faible: .28, normale: .38, forte: .5 };
-const HOLD = 300, TILL_WINDOW = 8000, COOLDOWN = 4000, HELD = 3000;
+const HOLD = 300, HOLD_STRICT = 600, LOOKS = 12, TILL_WINDOW = 8000, COOLDOWN = 4000, HELD = 3000;
 const inside = (z, p) => !!z && p.x >= z.x && p.x <= z.x + z.w && p.y >= z.y && p.y <= z.y + z.h;
 
 function createDetector() {
@@ -28,8 +28,8 @@ function createDetector() {
         const seen = q => (q.visibility ?? 1);
         if (seen(W) < .4) { H.since = null; return; }
         const inTill = inside(z, W) || inside(z, p[19 + i]);
-        if (inTill) { H.till = t; H.held = null; H.armed = true; }
-        else if (inside(opt.client, W) || inside(opt.client, p[19 + i])) { H.held = null; H.armed = false; } // argent rendu au client
+        if (inTill) { H.till = t; H.held = null; H.armed = true; H.look = { n: 0, seen: 0, shut: 0 }; }
+        else if (inside(opt.client, W) || inside(opt.client, p[19 + i])) { H.held = null; H.armed = false; H.look = { n: 0, seen: 0, shut: 0 }; } // argent rendu au client : on regarde de nouveau la main après
         const hips = [p[23], p[24]].filter(q => seen(q) >= .3);
         const near = hips.length > 0 && Math.min(...hips.map(q => Math.min(d(W, q), d(p[19 + i], q)))) < SENS[opt.sens] * torso;
         // Bras ballant : le coude est presque droit, la main n'est pas dans la poche.
@@ -37,19 +37,24 @@ function createDetector() {
         const ang = Math.acos(Math.max(-1, Math.min(1, (a[0] * b[0] + a[1] * b[1]) / (Math.hypot(...a) * Math.hypot(...b) || 1)))) * 180 / Math.PI;
         const pocket = near && ang < 155;
         const afterTill = !z || (H.till != null && t - H.till < TILL_WINDOW);
+        // Sauf en « forte », une main vue ouverte ou vide avant la poche ne compte pas. En « faible », il faut l'avoir vue fermée.
+        const strict = opt.sens !== 'forte' && !!z && !!opt.closed, L = H.look;
+        const vide = strict && !!L && (L.seen ? L.shut / L.seen < .5 : opt.sens === 'faible');
         if (!pocket) { H.since = null; H.done = false; }
         else {
           H.since ??= t;
-          if (afterTill && !H.done && t - H.since >= HOLD) {
+          if (afterTill && !vide && !H.done && t - H.since >= (strict ? HOLD_STRICT : HOLD)) {
             H.done = true;
             if (t - k.last > COOLDOWN) { k.last = t; out.alert = 'poche'; }
           }
         }
         // Main sortie de la caisse et restée fermée, sans passer par le client
-        let held = false;
+        let held = false, c = null;
+        const regarde = strict && L && !inTill && !pocket && afterTill && L.n < LOOKS, tenue = z && H.armed && !inTill && opt.closed;
+        if (regarde || tenue) c = opt.closed(W, E, torso);
+        if (regarde) { L.n++; if (c != null) { L.seen++; if (c) L.shut++; } }
         if (z && H.armed && !inTill && opt.closed) {
           H.held ??= { t, seen: 0, shut: 0 };
-          const c = opt.closed(W, E, torso);
           if (c != null) { H.held.seen++; if (c) H.held.shut++; }
           held = H.held.shut >= 2 && H.held.shut / H.held.seen >= .7;
           if (t - H.held.t >= HELD) {
@@ -57,7 +62,7 @@ function createDetector() {
             if (held && H.held.seen >= 4 && t - k.last > COOLDOWN) { k.last = t; out.alert ??= 'main'; }
           }
         }
-        out.hands.push({ x: W.x, y: W.y, pocket: pocket && afterTill, held });
+        out.hands.push({ x: W.x, y: W.y, pocket: pocket && afterTill && !vide, held });
       });
     }
     return out;
