@@ -117,7 +117,7 @@ function accueil() {
 
 async function extraits(cams) {
   if (!cams.length) return []; const [a, b] = bornes(S.jour);
-  const l = ok(await db.from('surv_extraits').select('*').in('camera_id', cams.map(c => c.id)).gte('pris_le', a).lt('pris_le', b).order('pris_le', { ascending: false }).limit(200));
+  const l = ok(await db.from('surv_extraits').select('*').in('camera_id', cams.map(c => c.id)).gte('pris_le', a).lt('pris_le', b).or('sur.eq.true,garde.eq.true,genre.eq.angle').order('pris_le', { ascending: false }).limit(500));
   if (l.length) { const u = ok(await db.storage.from('surveillance').createSignedUrls(l.map(x => x.chemin + '.jpg'), 3600)); l.forEach((x, i) => x.img = u[i].signedUrl); }
   // Les autres angles d'un même moment se rangent sous leur alerte
   const lieu = x => S.cams.find(c => c.id === x.camera_id)?.restaurant_id, ecart = (a, b) => Math.abs(new Date(a.pris_le) - new Date(b.pris_le));
@@ -125,13 +125,11 @@ async function extraits(cams) {
   return l;
 }
 const blocJour = () => `<div style="max-width:240px"><label for="jour">Journée</label><input type="date" id="jour" value="${S.jour}" max="${service()}"></div>`;
-// D'abord les vrais soupçons ; les gestes douteux restent rangés à part, repliés
+// Seuls les vrais soupçons (et les extraits gardés) s'affichent ; les gestes douteux restent en base 30 jours
 const soupcon = x => x.sur || x.garde;
-let douteuxOuvert = false;
 function blocExtraits(l, resto) {
-  const n = l.filter(x => !x.range && soupcon(x)).length, d = l.filter(x => !x.range && !soupcon(x)).length;
-  return (n ? grille(l, resto, soupcon) : `<div class="vide" style="margin-top:14px"><p style="margin:0 auto">Aucun soupçon de vol pour cette journée.</p></div>`) +
-    (d ? `<details id="douteux" style="margin-top:22px"${douteuxOuvert ? ' open' : ''}><summary style="cursor:pointer;padding:10px 0;font-weight:700;font-size:17px;text-decoration:underline">Gestes peu sûrs (${d})</summary><p class="gris" style="margin:0">Une main est allée vers la poche, mais le site n'a pas vu de main fermée sortir du tiroir ouvert.</p>${grille(l, resto, x => !soupcon(x))}</details>` : '');
+  const n = l.filter(x => !x.range && soupcon(x)).length;
+  return (n ? grille(l, resto, soupcon) : `<div class="vide" style="margin-top:14px"><p style="margin:0 auto">Aucun soupçon de vol pour cette journée.</p></div>`);
 }
 const grille = (l, resto, garder) => `<div class="grille" style="margin-top:14px">${l.map((x, i) => { if (x.range || !garder(x)) return ''; const c = S.cams.find(c => c.id === x.camera_id), s = Math.round((x.position_ms || 0) / 1000);
   return `<article class="carte extrait"><button class="vue" data-v="${i}" aria-label="Voir l'extrait"><img src="${esc(x.img)}" alt="" loading="lazy"></button><div class="bas"><b>${x.position_ms == null ? new Date(x.pris_le).toLocaleTimeString('fr-FR') : 'À ' + Math.floor(s / 60) + ' min ' + p2(s % 60) + ' s de la vidéo'}</b><span class="genre">${{ main: 'Main restée fermée après la caisse', angle: 'Autre angle d\'une alerte' }[x.genre] || (x.sur ? 'Main fermée vers la poche' : 'Main vers la poche')}</span><br><span class="gris">${resto ? esc(nomR(S.restos.find(r => r.id === c.restaurant_id))) + '<br>' : ''}${esc(c.nom)}${x.fichier ? ', vidéo ' + esc(x.fichier) : ''}</span>
@@ -140,7 +138,6 @@ const grille = (l, resto, garder) => `<div class="grille" style="margin-top:14px
 function brancher(l) {
   $('jour').onchange = e => { if (e.target.value) { S.jour = e.target.value; afficher(); } };
   const sur = (k, f) => app.querySelectorAll(`[data-${k}]`).forEach(b => b.onclick = async () => { b.disabled = true; try { await f(l[b.dataset[k]]); } catch (e) { console.error(e); message('Ça n\'a pas marché', 'Vérifie internet et réessaie.'); } b.disabled = false; });
-  if ($('douteux')) $('douteux').ontoggle = e => { douteuxOuvert = e.target.open; };
   sur('v', lire);
   sur('g', async x => { ok(await db.from('surv_extraits').update({ garde: !x.garde }).in('id', [x, ...(x.angles || [])].map(y => y.id))); await afficher(); });
   sur('s', async x => { await effacer([x, ...(x.angles || [])]); await afficher(); });
