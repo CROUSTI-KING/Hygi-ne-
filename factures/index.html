@@ -1,0 +1,290 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="CT Facture">
+<meta name="theme-color" content="#ffffff">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" type="image/png" href="icon-192.png">
+<title>Chicken's Time Facture</title>
+<style>
+:root { --o:#EC8C2C; --r:#D92027; --n:#1a1718; --g:#5c5757; --t:#d9d3cd; }
+* { box-sizing:border-box; min-width:0; -webkit-tap-highlight-color:transparent; }
+[hidden] { display:none !important; }
+body { margin:0; background:#fff; color:var(--n); font:16px/1.4 -apple-system,"SF Pro Text",Helvetica,Arial,sans-serif; -webkit-text-size-adjust:100%; }
+button, input, select, textarea { font:inherit; color:inherit; touch-action:manipulation; }
+button { cursor:pointer; }
+:focus-visible { outline:3px solid var(--o); outline-offset:2px; }
+header { border-bottom:6px solid var(--o); padding:calc(10px + env(safe-area-inset-top)) 18px 12px; }
+header > div, main { max-width:860px; margin:auto; }
+.ligne { display:flex; justify-content:space-between; align-items:center; gap:12px; }
+header img { height:76px; display:block; }
+h1 { margin:8px 0 0; font-size:27px; line-height:1.15; overflow-wrap:anywhere; }
+h2 { font-size:21px; margin:24px 0 10px; }
+p { margin:0 0 12px; }
+main { padding:18px 18px calc(110px + env(safe-area-inset-bottom)); }
+.gris { color:var(--g); }
+.err { color:var(--r); font-weight:700; }
+.lien { flex:none; white-space:nowrap; background:none; border:0; color:var(--r); font-weight:700; min-height:44px; padding:6px 0; }
+.btn { display:block; width:100%; min-height:56px; padding:14px; border:0; border-radius:16px; background:var(--r); color:#fff; font-size:18px; font-weight:800; text-align:center; }
+.btn.clair, .mini { background:#fff; color:var(--n); border:2px solid var(--n); }
+.mini { min-height:44px; border-radius:12px; padding:8px 14px; font-weight:700; }
+button:disabled { opacity:.5; }
+.carte { display:flex; align-items:center; gap:12px; width:100%; text-align:left; background:#fff; border:2px solid var(--n); border-radius:18px; padding:16px; margin-bottom:12px; }
+.carte > span:first-child { flex:1; }
+.carte b { display:block; font-size:19px; }
+.dr { flex:none; text-align:right; white-space:nowrap; }
+.dr b { font-variant-numeric:tabular-nums; }
+.total { background:var(--n); color:#fff; border-radius:18px; padding:18px; margin-bottom:14px; }
+.total b { display:block; font-size:42px; line-height:1.1; color:var(--o); font-variant-numeric:tabular-nums; }
+.chips { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:12px; }
+.chip { border:2px solid var(--n); border-radius:99px; min-height:44px; padding:8px 16px; background:#fff; font-weight:800; }
+.chip[aria-pressed=true] { background:var(--n); color:#fff; }
+label { display:block; font-weight:700; margin:12px 0 0; }
+input, select, textarea { display:block; width:100%; margin-top:5px; padding:12px; font-size:17px; border:2px solid var(--n); border-radius:12px; background:#fff; min-height:50px; font-weight:400; }
+.rang { display:flex; justify-content:space-between; gap:12px; width:100%; text-align:left; background:none; border:0; border-bottom:1px solid var(--t); padding:13px 0; }
+.rang b { display:block; overflow-wrap:anywhere; }
+.rouge { color:var(--r); font-weight:700; }
+.vert { color:#14703a; font-weight:700; }
+.mois { display:flex; justify-content:space-between; gap:10px; border-bottom:3px solid var(--o); padding-bottom:6px; }
+.vide { color:var(--g); border:2px dashed #aaa; border-radius:18px; padding:26px 18px; text-align:center; }
+.pied { position:fixed; inset:auto 0 0; background:#fff; border-top:1px solid var(--t); padding:12px 18px calc(12px + env(safe-area-inset-bottom)); }
+.pied > * { max-width:824px; margin:auto; }
+.deux { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:0 12px; }
+.photo { position:relative; display:grid; place-items:center; margin:0; cursor:pointer; }
+.photo input { position:absolute; inset:0; height:100%; opacity:0; margin:0; }
+.photo:focus-within { outline:3px solid var(--o); outline-offset:2px; }
+.pages { display:flex; flex-wrap:wrap; gap:10px; margin:14px 0; }
+.pages > div { width:104px; }
+.pages .vue { display:grid; place-items:center; width:104px; height:136px; padding:0; border:2px solid var(--n); border-radius:12px; overflow:hidden; background:#f5f2ef; color:var(--r); font-weight:800; text-decoration:none; }
+.pages img { width:100%; height:100%; object-fit:cover; }
+.jauge { height:12px; border-radius:6px; background:#eee7e0; overflow:hidden; margin:6px 0 4px; }
+.jauge i { display:block; height:100%; width:0; background:var(--o); transition:width .3s; }
+.coche { display:flex; align-items:center; gap:12px; min-height:50px; }
+.coche input { width:28px; height:28px; min-height:0; margin:0; accent-color:var(--r); }
+dialog { width:min(900px,100vw); max-width:100vw; max-height:100dvh; border:0; padding:calc(12px + env(safe-area-inset-top)) 12px 12px; }
+dialog img { width:100%; display:block; margin-top:10px; }
+dialog::backdrop { background:#000b; }
+@media (prefers-reduced-motion:reduce) { * { transition:none !important; } }
+</style>
+<script src="../config.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="lire.js?v=1"></script>
+</head>
+<body>
+<header><div>
+  <div class="ligne"><img src="logo.png" alt="Chicken's Time"><button class="lien" id="sortir" hidden>Se déconnecter</button></div>
+  <div class="ligne"><h1 id="titre">Factures</h1><button class="lien" id="retour" hidden>‹ Retour</button></div>
+</div></header>
+<main id="app"><p class="gris">Chargement</p></main>
+<dialog id="zoom" aria-label="Photo de la facture"><button class="mini" id="zf">Fermer la photo</button><img id="zi" alt="Facture agrandie"></dialog>
+<script>
+const $ = i => document.getElementById(i), app = $('app');
+const db = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
+const eur = n => new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR' }).format(n || 0);
+const p2 = n => String(n).padStart(2, '0'), ajd = () => { const d = new Date(); return `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}`; };
+const jf = s => s ? s.split('-').reverse().join('/') : '';
+const moisNom = m => { const [a, b] = m.split('-'); return new Date(+a, b - 1, 1).toLocaleDateString('fr-FR', { month: 'long', year: 'numeric' }); };
+const ok = r => { if (r.error) throw r.error; return r.data; };
+const somme = l => l.reduce((t, f) => t + Number(f.ttc), 0);
+const nomR = r => r.nom + (r.ville ? ', ' + r.ville : '');
+const S = { restos: [], resto: null, l: [], filtre: '', q: '', sup: false, vue: 'admin', moi: null };
+let modifie = false, occupe = false, tour = 0;
+try { if (localStorage.getItem('fact_vue') === 'super') S.vue = 'super'; } catch {}
+
+// La base rend 1000 lignes au plus par demande : on continue jusqu'au bout
+async function toutes(q) { const r = []; for (;;) { const l = ok(await q().range(r.length, r.length + 999)); r.push(...l); if (l.length < 1000) return r; } }
+function entete(t, retour) { $('titre').textContent = t; $('retour').hidden = !retour; $('retour').onclick = retour || null; scrollTo(0, 0); }
+function panne(e, re) { console.error(e); app.innerHTML = '<div class="vide"><p>Les factures ne se chargent pas. Vérifie internet.</p><button class="mini" id="re">Réessayer</button></div>'; $('re').onclick = re; }
+
+function connexion() {
+  $('sortir').hidden = true; entete('Factures');
+  app.innerHTML = `<form id="cx" style="max-width:460px;margin:auto"><p>Connecte-toi avec le même compte que dans l'application Crousti King.</p>
+    <label>E-mail<input id="mail" type="email" autocomplete="username" required></label><label>Mot de passe<input id="mdp" type="password" autocomplete="current-password" required></label>
+    <p class="err" id="err" role="alert" style="margin:12px 0"></p><button class="btn" id="go">Se connecter</button></form>`;
+  $('cx').onsubmit = async e => {
+    e.preventDefault(); $('go').disabled = true;
+    const { error } = await db.auth.signInWithPassword({ email: $('mail').value.trim(), password: $('mdp').value });
+    if (error) { $('err').textContent = /invalid/i.test(error.message) ? 'E-mail ou mot de passe incorrect.' : 'Connexion impossible. Vérifie internet et réessaie.'; $('go').disabled = false; } else demarrer();
+  };
+}
+$('sortir').onclick = async () => { if (occupe || (modifie && !confirm('Quitter sans enregistrer la facture ?'))) return; modifie = false; tour++; await db.auth.signOut({ scope: 'local' }); connexion(); };
+
+async function demarrer() {
+  try {
+    const { data } = await db.auth.getSession(); if (!data.session) return connexion();
+    S.moi = data.session.user.id; S.sup = !!ok(await db.rpc('est_super')); $('sortir').hidden = false; await accueil();
+  } catch (e) { panne(e, demarrer); }
+}
+
+async function accueil() {
+  const t = ++tour; S.resto = null; S.q = ''; S.filtre = ''; entete('Choisis le restaurant'); app.innerHTML = '<p class="gris">Chargement</p>';
+  try {
+    const [r, a, d] = await Promise.all([db.from('restaurants').select('id,nom,ville,archive,bloque').order('nom'), db.from('acces_restaurants').select('restaurant_id').eq('profil_id', S.moi).eq('role', 'admin'),
+      toutes(() => db.from('factures').select('id,restaurant_id,ttc').eq('payee', false).order('id'))]);
+    if (t !== tour) return;
+    const miens = new Set(ok(a).map(x => x.restaurant_id));
+    S.restos = ok(r).filter(x => !x.archive && (S.sup || !x.bloque) && (miens.has(x.id) || (S.sup && S.vue === 'super')));
+    app.innerHTML = (S.sup ? `<div class="chips">${[['admin', 'Mes restaurants'], ['super', 'Tous']].map(([k, n]) => `<button class="chip" data-v="${k}" aria-pressed="${S.vue === k}">${n}</button>`).join('')}</div>` : '')
+      + (S.restos.length ? S.restos.map(x => { const l = d.filter(f => f.restaurant_id === x.id); return `<button class="carte" data-r="${x.id}"><span><b>${esc(x.nom)}</b><span class="gris">${esc(x.ville)}</span></span><span class="dr">${l.length ? `<b>${eur(somme(l))}</b><span class="rouge">à payer</span>` : '<span class="gris">Rien à payer</span>'}</span></button>`; }).join('') : '<div class="vide">Ce compte n\'est administrateur d\'aucun restaurant.</div>');
+    app.querySelectorAll('[data-r]').forEach(b => b.onclick = () => liste(S.restos.find(x => x.id === b.dataset.r)));
+    app.querySelectorAll('[data-v]').forEach(b => b.onclick = () => { S.vue = b.dataset.v; try { localStorage.setItem('fact_vue', S.vue); } catch {} accueil(); });
+  } catch (e) { if (t === tour) panne(e, accueil); }
+}
+
+async function liste(r, garde) {
+  const t = ++tour; S.resto = r; if (!garde) { S.q = ''; S.filtre = ''; } entete(nomR(r), accueil); app.innerHTML = '<p class="gris">Chargement</p>';
+  try { S.l = await toutes(() => db.from('factures').select('*').eq('restaurant_id', r.id).order('date_facture', { ascending: false }).order('id')); } catch (e) { if (t === tour) panne(e, () => liste(r, garde)); return; }
+  if (t !== tour) return;
+  const du = S.l.filter(f => !f.payee), ret = du.filter(f => f.echeance && f.echeance < ajd()).length;
+  app.innerHTML = `<div class="total"><b>${eur(somme(du))}</b>${du.length ? `à payer, ${du.length} facture${du.length > 1 ? 's' : ''}${ret ? `, dont ${ret} en retard` : ''}` : 'Rien à payer'}</div>
+    ${S.l.length ? `<input id="q" type="search" aria-label="Chercher" placeholder="Fournisseur, numéro, article, montant" value="${esc(S.q)}">
+    <div class="chips" style="margin-top:12px">${[['', 'Toutes'], ['n', 'À payer'], ['o', 'Payées']].map(([k, n]) => `<button class="chip" data-f="${k}">${n}</button>`).join('')}<button class="chip" id="exp">Exporter</button></div>` : ''}
+    <div id="l"></div><div class="pied"><button class="btn" id="plus">Ajouter une facture</button></div>`;
+  $('plus').onclick = () => fiche(null); if ($('q')) { $('q').oninput = () => { S.q = $('q').value; lignes(); }; $('exp').onclick = exporter; }
+  app.querySelectorAll('[data-f]').forEach(b => b.onclick = () => { S.filtre = b.dataset.f; lignes(); });
+  $('l').onclick = e => { const b = e.target.closest('[data-i]'); if (b) fiche(S.l.find(f => f.id === b.dataset.i)); };
+  lignes();
+}
+const choisies = () => { const q = S.q.trim().toLowerCase(); return S.l.filter(f => (!S.filtre || (S.filtre === 'o') === f.payee) && (!q || [f.fournisseur, f.numero, f.detail, f.note, String(f.ttc).replace('.', ','), f.ttc, jf(f.date_facture)].join(' ').toLowerCase().includes(q))); };
+function lignes() {
+  app.querySelectorAll('[data-f]').forEach(b => b.setAttribute('aria-pressed', b.dataset.f === S.filtre));
+  const l = choisies(), g = {}; for (const f of l) (g[f.date_facture.slice(0, 7)] ||= []).push(f);
+  $('l').innerHTML = l.length ? Object.keys(g).sort().reverse().map(m => `<h2 class="mois"><span>${esc(moisNom(m))}</span><span>${eur(somme(g[m]))}</span></h2>` + g[m].map(f => { const r = !f.payee && f.echeance && f.echeance < ajd();
+    return `<button class="rang" data-i="${f.id}"><span><b>${esc(f.fournisseur)}</b><span class="gris">${jf(f.date_facture)}${f.numero ? ', n° ' + esc(f.numero) : ''}</span></span><span class="dr"><b>${eur(f.ttc)}</b><span class="${f.payee ? 'vert' : 'rouge'}">${f.payee ? 'Payée' : r ? 'En retard' : 'À payer'}</span></span></button>`; }).join('')).join('')
+    : `<div class="vide">${S.l.length ? 'Aucune facture trouvée.' : 'Aucune facture pour ce restaurant.<br>Prends la première en photo.'}</div>`;
+}
+async function exporter() {
+  const c = s => { s = String(s ?? ''); if (/^[=+\-@\t\r]/.test(s)) s = "'" + s; return '"' + s.replace(/"/g, '""') + '"'; }, n = x => x == null ? '' : String(x).replace('.', ',');
+  const t = '\ufeff' + [['Restaurant', 'Date', 'Fournisseur', 'Numéro', 'TTC', 'TVA', 'Échéance', 'Payée', 'Note'].join(';'), ...choisies().map(f => [c(nomR(S.resto)), jf(f.date_facture), c(f.fournisseur), c(f.numero), n(f.ttc), n(f.tva), jf(f.echeance), f.payee ? 'Oui' : 'Non', c(f.note)].join(';'))].join('\r\n');
+  const f = new File([t], 'factures-' + ajd() + '.csv', { type: 'text/csv' });
+  if (navigator.canShare?.({ files: [f] }) && matchMedia('(pointer:coarse)').matches) { try { await navigator.share({ files: [f] }); return; } catch (e) { if (e.name === 'AbortError') return; } }
+  const a = document.createElement('a'); a.href = URL.createObjectURL(f); a.download = f.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+}
+
+// Lecture de la facture sur le téléphone, sans service payant
+const charge = src => new Promise((o, n) => { const s = document.createElement('script'); s.src = src; s.onload = o; s.onerror = () => { s.remove(); n(new Error('chargement ' + src)); }; document.head.append(s); });
+let moteur = null, progres = () => {};
+async function ocr(img) {
+  moteur ||= (async () => { if (!window.Tesseract) await charge('https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js');
+    const w = await Tesseract.createWorker('fra', 1, { workerPath: 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/worker.min.js', logger: m => { if (m.status === 'recognizing text') progres(m.progress); } });
+    return w; })().catch(e => { moteur = null; throw e; });
+  const w = await moteur; await w.setParameters({ tessedit_pageseg_mode: '6' }); const texte = (await w.recognize(img)).data.text;
+  await w.setParameters({ tessedit_pageseg_mode: '4' }); const haut = (await w.recognize(img)).data.text;
+  return { texte, haut };
+}
+const toile = (l, h) => { const c = document.createElement('canvas'); c.width = Math.round(l); c.height = Math.round(h); const x = c.getContext('2d', { willReadFrequently: true }); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); return [c, x]; };
+const enJpeg = c => new Promise((o, n) => c.toBlob(b => b ? o(b) : n(new Error('image')), 'image/jpeg', .85));
+// Gris avec le blanc du papier égalisé : les ombres gênent la lecture
+function nettoyer(c) {
+  const [d, x] = toile(c.width, c.height); x.drawImage(c, 0, 0); const [f, y] = toile(Math.max(1, c.width / 40), Math.max(1, c.height / 40)); y.drawImage(c, 0, 0, f.width, f.height); const [g, z] = toile(c.width, c.height); z.imageSmoothingQuality = 'high'; z.drawImage(f, 0, 0, c.width, c.height);
+  const a = x.getImageData(0, 0, c.width, c.height), b = z.getImageData(0, 0, c.width, c.height).data, p = a.data;
+  for (let i = 0; i < p.length; i += 4) { const v = (p[i] * 3 + p[i + 1] * 6 + p[i + 2]) / 10, m = Math.max(40, (b[i] * 3 + b[i + 1] * 6 + b[i + 2]) / 10); p[i] = p[i + 1] = p[i + 2] = Math.max(0, Math.min(255, (v / m - .35) * 420)); }
+  x.putImageData(a, 0, 0); return d;
+}
+async function depuisImage(file) {
+  const u = URL.createObjectURL(file); try { const im = new Image(); im.src = u; await im.decode(); const k = Math.min(1, 2400 / Math.max(im.naturalWidth, im.naturalHeight)), [c, x] = toile(im.naturalWidth * k, im.naturalHeight * k); x.drawImage(im, 0, 0, c.width, c.height); return { type: 'image/jpeg', blob: await enJpeg(c), lire: async () => ocr(nettoyer(c)) }; } finally { URL.revokeObjectURL(u); }
+}
+async function textePdf(blob) {
+  const base = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/'; if (!window.pdfjsLib) { await charge(base + 'pdf.min.js'); }
+  // Un worker d'un autre site est refusé par le navigateur : on le charge depuis une copie locale
+  if (!pdfjsLib.GlobalWorkerOptions.workerSrc) pdfjsLib.GlobalWorkerOptions.workerSrc = URL.createObjectURL(new Blob([await (await fetch(base + 'pdf.worker.min.js')).text()], { type: 'text/javascript' }));
+  const d = await pdfjsLib.getDocument({ data: await blob.arrayBuffer(), isEvalSupported: false }).promise; let t = '', haut = '';
+  for (let i = 1; i <= Math.min(d.numPages, 5); i++) {
+    const p = await d.getPage(i), l = []; for (const x of (await p.getTextContent()).items) { if (!x.str.trim()) continue; const y = x.transform[5], a = l.find(q => Math.abs(q.y - y) < 3); (a || (l.push({ y, m: [] }), l[l.length - 1])).m.push([x.transform[4], x.str]); }
+    let s = l.sort((a, b) => b.y - a.y).map(q => q.m.sort((a, b) => a[0] - b[0]).map(m => m[1]).join(' ')).join('\n');
+    if (s.replace(/\s/g, '').length < 40) { const v = p.getViewport({ scale: 2.2 }), [c, x] = toile(v.width, v.height); await p.render({ canvasContext: x, viewport: v }).promise; const o = await ocr(c); s = o.texte; if (i === 1) haut = o.haut; }
+    t += s + '\n';
+  }
+  d.destroy(); return { texte: t, haut };
+}
+
+function fiche(f) {
+  const t = ++tour, r = S.resto, pages = (f?.fichiers || []).map(x => ({ ...x })), retires = [], auto = {}; let lit = 0, doublon = '';
+  modifie = false;
+  const quitter = () => { if (occupe || (modifie && !confirm('Quitter sans enregistrer ?'))) return; fin(); };
+  const fin = ou => { modifie = false; for (const p of pages) if (p.url && p.blob) URL.revokeObjectURL(p.url); liste(ou || r, true); };
+  entete(f ? 'Facture' : 'Nouvelle facture', quitter);
+  const v = k => esc(f?.[k] ?? ''), n = k => f?.[k] == null ? '' : String(f[k]).replace('.', ',');
+  app.innerHTML = `<form id="fo" novalidate>
+    <label style="margin-top:0">Restaurant<select id="resto">${[...new Map([r, ...S.restos].map(x => [x.id, x])).values()].map(x => `<option value="${x.id}">${esc(nomR(x))}</option>`).join('')}</select></label>
+    <div class="deux" style="margin-top:14px"><label class="btn photo">Prendre en photo<input id="cam" type="file" accept="image/*" capture="environment"></label><label class="btn clair photo">Photo ou PDF<input id="fic" type="file" accept="image/*,application/pdf" multiple></label></div>
+    <div class="pages" id="pages"></div><div id="av" hidden><div class="jauge"><i id="ji"></i></div></div><p id="msg" role="status" class="gris"></p>
+    <label>Fournisseur<input id="fournisseur" list="fl" autocomplete="off" maxlength="200" value="${v('fournisseur')}"></label><datalist id="fl">${[...new Set(S.l.map(x => x.fournisseur))].map(x => `<option value="${esc(x)}">`).join('')}</datalist>
+    <div class="deux"><label>Montant TTC (€)<input id="ttc" inputmode="decimal" autocomplete="off" value="${n('ttc')}"></label><label>Dont TVA (€)<input id="tva" inputmode="decimal" autocomplete="off" value="${n('tva')}"></label>
+    <label>Date de la facture<input id="date" type="date" value="${v('date_facture')}"></label><label>À payer avant le<input id="echeance" type="date" value="${v('echeance')}"></label></div>
+    <label>Numéro de facture<input id="numero" autocomplete="off" maxlength="100" value="${v('numero')}"></label>
+    <label>Détail des articles<textarea id="detail" rows="6" maxlength="19500">${v('detail')}</textarea></label>
+    <label>Note<textarea id="note" rows="2" maxlength="2000">${v('note')}</textarea></label>
+    <label class="coche"><input id="payee" type="checkbox" ${f?.payee ? 'checked' : ''}>Déjà payée</label>
+    ${f ? '<button type="button" class="lien" id="del">Supprimer cette facture</button>' : ''}
+    <div class="pied"><button class="btn" id="ok">Enregistrer</button></div></form>`;
+  $('resto').value = r.id;
+  const dit = (m, e) => { if (t !== tour) return; $('msg').textContent = m; $('msg').className = e ? 'err' : 'gris'; };
+  $('fo').addEventListener('input', () => { modifie = true; });
+  const montrer = async () => {
+    const s = pages.filter(p => !p.url); if (s.length) { try { const u = ok(await db.storage.from('factures').createSignedUrls(s.map(p => p.chemin), 3600)); s.forEach((p, i) => p.url = u[i].signedUrl); } catch (e) { console.error(e); dit('La photo ne s\'affiche pas. Vérifie internet.', 1); } }
+    if (t !== tour) return;
+    $('pages').innerHTML = pages.map((p, i) => `<div>${p.type === 'application/pdf' ? `<a class="vue" target="_blank" rel="noopener" ${p.url ? `href="${esc(p.url)}"` : ''}>Ouvrir le PDF</a>` : `<button type="button" class="vue" data-z="${i}" aria-label="Agrandir la page ${i + 1}">${p.url ? `<img alt="Page ${i + 1}" src="${esc(p.url)}">` : 'Photo'}</button>`}<button type="button" class="lien" data-x="${i}">Retirer</button></div>`).join('');
+  };
+  $('pages').onclick = e => { const x = e.target.closest('[data-x]'), z = e.target.closest('[data-z]');
+    if (x && !occupe) { const [p] = pages.splice(+x.dataset.x, 1); if (p.chemin) retires.push(p.chemin); if (p.blob) URL.revokeObjectURL(p.url); modifie = true; montrer(); }
+    if (z && pages[z.dataset.z].url) { $('zi').src = pages[z.dataset.z].url; $('zoom').showModal(); } };
+  const lecture = async () => {
+    const moi = ++lit, neufs = pages.filter(p => p.lire); if (!neufs.length) return; $('av').hidden = false; dit('Lecture de la facture, quelques secondes…');
+    try {
+      for (let i = 0; i < neufs.length; i++) { progres = x => { if (t === tour && moi === lit) $('ji').style.width = (i + x) / neufs.length * 100 + '%'; }; neufs[i].texte ??= await neufs[i].lire(); if (t !== tour || moi !== lit) return; }
+      const d = lireFacture(neufs.map(p => p.texte.texte).join('\n'), [...new Set([...S.l.map(x => x.fournisseur), ...S.four])], neufs[0].texte.haut); let nb = 0;
+      for (const k of ['fournisseur', 'ttc', 'tva', 'date', 'echeance', 'numero', 'detail']) { if (d[k] == null) continue; const e = $(k), x = k === 'ttc' || k === 'tva' ? d[k].toFixed(2).replace('.', ',') : String(d[k]); if (e.value.trim() && e.value !== auto[k]) continue; e.value = x; auto[k] = e.value; nb++; }
+      const manque = [['fournisseur', 'le fournisseur'], ['ttc', 'le montant'], ['date', 'la date']].filter(([k]) => !$(k).value).map(x => x[1]);
+      dit(!nb ? 'Je n\'arrive pas à lire cette photo. Reprends-la bien à plat et en pleine lumière, ou remplis à la main.' : manque.length ? 'Il manque ' + manque.join(', ') + '. Complète, puis vérifie le reste.' : 'C\'est rempli. Vérifie surtout le montant et la date.', !nb || manque.length);
+    } catch (e) { console.error(e); if (moi === lit) dit('La lecture n\'a pas marché. Vérifie internet ou remplis à la main ; la photo est bien là.', 1); }
+    finally { if (t === tour && moi === lit) $('av').hidden = true; }
+  };
+  $('cam').onchange = $('fic').onchange = async e => {
+    const l = [...e.target.files]; e.target.value = ''; if (!l.length) return; modifie = true; let rate = '';
+    for (const x of l) try {
+      const pdf = x.type === 'application/pdf' || /\.pdf$/i.test(x.name); if (pdf && x.size > 20971520) { rate = 'Ce PDF est trop lourd (20 Mo au plus).'; continue; }
+      const p = pdf ? { type: 'application/pdf', blob: new Blob([x], { type: 'application/pdf' }) } : await depuisImage(x); if (pdf) p.lire = () => textePdf(p.blob);
+      if (t !== tour) return; p.url = URL.createObjectURL(p.blob); pages.push(p);
+    } catch (er) { console.error(er); rate = 'Cette image ne s\'ouvre pas. Essaie une autre photo.'; }
+    await montrer(); if (rate) dit(rate, 1); else lecture();
+  };
+  $('fo').onsubmit = async e => {
+    e.preventDefault(); if (occupe) return; const g = k => $(k).value.trim(), ttc = nombre(g('ttc')), tva = nombre(g('tva'));
+    const non = (k, m) => { dit(m, 1); $(k).focus(); $('msg').scrollIntoView({ block: 'center' }); };
+    if (!g('fournisseur')) return non('fournisseur', 'Écris le nom du fournisseur.'); if (ttc == null) return non('ttc', 'Écris le montant, par exemple 128,50.');
+    if (g('tva') && tva == null) return non('tva', 'Le montant de la TVA n\'est pas lisible.'); if (!g('date')) return non('date', 'Mets la date de la facture.');
+    const rid = $('resto').value, cle = [rid, g('fournisseur'), g('numero')].join('|').toLowerCase(), neuves = [], vieux = [...retires]; lit++; $('av').hidden = true; occupe = true; $('ok').disabled = true; $('ok').textContent = 'Enregistrement…';
+    try {
+      if (g('numero') && doublon !== cle) { const d = ok(await db.from('factures').select('id,fournisseur').eq('restaurant_id', rid).eq('numero', g('numero'))).filter(x => x.id !== f?.id && x.fournisseur.toLowerCase() === g('fournisseur').toLowerCase()); if (d.length) { doublon = cle; return non('numero', 'Cette facture est déjà enregistrée. Appuie encore sur Enregistrer pour la garder quand même.'); } }
+      const fichiers = [];
+      for (const p of pages) { let corps = p.blob;
+        if (p.chemin) { if (p.chemin.startsWith(rid + '/')) { fichiers.push({ chemin: p.chemin, type: p.type }); continue; } corps = ok(await db.storage.from('factures').download(p.chemin)); vieux.push(p.chemin); } // changement de restaurant : la photo suit
+        const ch = `${rid}/${crypto.randomUUID()}.${p.type === 'application/pdf' ? 'pdf' : 'jpg'}`; ok(await db.storage.from('factures').upload(ch, corps, { contentType: p.type })); neuves.push(ch); fichiers.push({ chemin: ch, type: p.type }); }
+      const o = { restaurant_id: rid, fournisseur: g('fournisseur'), numero: g('numero'), date_facture: g('date'), echeance: g('echeance') || null, ttc, tva, detail: g('detail'), note: g('note'), payee: $('payee').checked, fichiers };
+      ok(await (f ? db.from('factures').update(o).eq('id', f.id) : db.from('factures').insert(o)).select('id').single());
+      if (vieux.length) db.storage.from('factures').remove(vieux).catch(console.error);
+      occupe = false; fin(S.restos.find(x => x.id === rid));
+    } catch (er) { console.error(er); if (neuves.length) db.storage.from('factures').remove(neuves).catch(console.error); dit('La facture n\'est pas enregistrée. Vérifie internet et réessaie.', 1); $('msg').scrollIntoView({ block: 'center' }); }
+    finally { occupe = false; if (t === tour) { $('ok').disabled = false; $('ok').textContent = 'Enregistrer'; } }
+  };
+  if (f) $('del').onclick = async () => { if (occupe || !confirm('Supprimer cette facture et ses photos pour toujours ?')) return; occupe = true;
+    try { ok(await db.from('factures').delete().eq('id', f.id).select('id').single()); if (f.fichiers.length) db.storage.from('factures').remove(f.fichiers.map(x => x.chemin)).catch(console.error); fin(); } catch (e) { console.error(e); dit('La facture n\'est pas supprimée. Réessaie.', 1); $('msg').scrollIntoView({ block: 'center' }); } finally { occupe = false; } };
+  // Les fournisseurs déjà connus dans l'application aident à reconnaître le nom
+  S.four = []; db.from('fournisseurs').select('nom').eq('restaurant_id', r.id).then(x => { if (x.data) S.four = x.data.map(y => y.nom); });
+  montrer();
+}
+S.four = [];
+$('zf').onclick = () => $('zoom').close();
+addEventListener('beforeunload', e => { if (modifie) e.preventDefault(); });
+demarrer();
+</script>
+</body>
+</html>
