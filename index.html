@@ -1998,9 +1998,10 @@ V.badge = async p => {
   return page(entete(estAdmin() ? 'Arrivées du personnel' : 'Badge d’arrivée', 'Heure, photo et emploi du temps', { retour: true }), c);
 };
 ACT['modal-arrivee'] = el => {
-  S.arrivee = { id: el.dataset.id, jour: (S.p && S.p.jour) || jourService() };
+  S.arrivee = { id: el.dataset.id, nom: el.dataset.nom, jour: (S.p && S.p.jour) || jourService() };
   modal('<h2>' + (el.dataset.deja ? 'Modifier l’arrivée' : 'Ajouter l’arrivée') + '</h2><p class="sous2">' + esc(el.dataset.nom) + ' · ' + dateFr(S.arrivee.jour) + '</p>' +
-    champ('ar-h', 'Heure d’arrivée', 'type="time" value="' + esc(el.dataset.h) + '"') + fin('enregistrer-arrivee', 'Enregistrer'));
+    champ('ar-h', 'Heure d’arrivée', 'type="time" value="' + esc(el.dataset.h) + '"') + fin('enregistrer-arrivee', 'Enregistrer') +
+    (el.dataset.deja ? '<button class="btn clair" style="color:var(--rouge)" data-a="retirer-arrivee">Retirer son arrivée</button>' : ''));
 };
 ACT['enregistrer-arrivee'] = async el => {
   const h = val('ar-h').slice(0, 5);
@@ -2011,6 +2012,15 @@ ACT['enregistrer-arrivee'] = async el => {
     if (error) throw error;
     fermer(); await rafraichir();
   } finally { el.disabled = false; }
+};
+// l'arrivée est effacée et la personne reçoit un message « Tu n'es pas arrivé » (les deux ensemble, côté base)
+ACT['retirer-arrivee'] = async () => {
+  const a = S.arrivee;
+  if (!await confirmer('Retirer l’arrivée de ' + a.nom + ' du ' + dateFr(a.jour) + ' ? Cette personne recevra le message « Tu n’es pas arrivé ».')) return;
+  const { error } = await db.rpc('retirer_arrivee', { p_restaurant: S.rid, p_profil: a.id, p_jour: a.jour });
+  if (error) throw error;
+  await rafraichir();
+  alerte('Arrivée retirée', a.nom + ' reçoit le message dans la minute. Sans notifications activées, il s’affiche à l’ouverture de l’application.');
 };
 ACT['badge-jour'] = () => aller('badge', { jour: val('bj') || jourService() });
 /* Sur Android, ouvrir l'appareil photo du téléphone peut recharger la page et perdre la photo : la caméra s'ouvre donc dans l'application. */
