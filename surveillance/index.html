@@ -72,12 +72,33 @@ async function demarrer() {
     try { const v = JSON.parse(sessionStorage.getItem('surv_ecran')); sessionStorage.removeItem('surv_ecran'); if (v) { if (v[0] === 'recap' && !S.resto) S.ecran = 'recap'; if (!v[2]) S.jour = v[1]; } } catch {}
     await charger();
     if (!S.sup && !S.restos.length) { entete('Surveillance', 'Réservé aux administrateurs'); app.innerHTML = `<div class="vide"><p>Ce compte n'est administrateur d'aucun restaurant.</p></div>`; $('sortir').hidden = false; return; }
-    $('sortir').hidden = false; await afficher(); if (S.sup) menage().catch(console.error);
+    $('sortir').hidden = false; await afficher();
   } catch (e) { panne(e); }
 }
 async function effacer(l) { for (let i = 0; i < l.length; i += 50) { const m = l.slice(i, i + 50); ok(await db.storage.from('surveillance').remove(m.flatMap(x => [x.chemin + '.jpg', x.chemin + '.bin']))); ok(await db.from('surv_extraits').delete().in('id', m.map(x => x.id))); } }
-// Extraits de plus de 30 jours, sauf ceux qui sont gardés
-async function menage() { await effacer(ok(await db.from('surv_extraits').select('id,chemin').eq('garde', false).lt('pris_le', new Date(Date.now() - 30 * 864e5).toISOString()).limit(500))); }
+// Vidéos de plus de 2 jours : chaque midi la base prévient les administrateurs ; rien ne s'efface sans la validation du super admin
+const aEffacer = (d, champs, opt) => db.from('surv_extraits').select(champs, opt).in('camera_id', S.cams.filter(c => d.tout || c.restaurant_id === d.restaurant_id).map(c => c.id)).eq('garde', false).lt('pris_le', d.limite);
+async function demandes() {
+  if (!S.sup) return [];
+  const l = ok(await db.from('surv_suppressions').select('*').is('valide_le', null)).filter(d => S.cams.some(c => c.restaurant_id === d.restaurant_id));
+  await Promise.all(l.map(async d => { const q = await aEffacer(d, 'id', { count: 'exact', head: true }); ok(q); d.nb = q.count; }));
+  return l.filter(d => d.nb);
+}
+function valider(d) {
+  ouvrir(`<h2>Supprimer ${pl(d.nb, 'vidéo')} ?</h2><p>${d.tout ? 'Toutes les vidéos de tous les restaurants, même celles d\'aujourd\'hui' : esc(nomR(S.restos.find(r => r.id === d.restaurant_id))) + ' : toutes les vidéos d\'avant le ' + quand(d.limite)}, sauf celles qui sont gardées. On ne pourra pas les récupérer.</p><p class="gris" id="av" role="status"></p><button class="btn" id="oui">${d.tout ? 'Tout supprimer' : 'Valider la suppression'}</button><button class="btn clair" data-x>Pas maintenant</button>`);
+  $('oui').onclick = async e => {
+    e.currentTarget.disabled = true; let n = 0;
+    try {
+      for (;;) { const l = ok(await aEffacer(d, 'id,chemin').limit(100)); if (!l.length) break; await effacer(l); n += l.length; if ($('av')) $('av').textContent = `${n} sur ${d.nb} supprimées. Laisse cette page ouverte.`; }
+      if (!d.tout) ok(await db.from('surv_suppressions').update({ valide_le: new Date().toISOString(), nombre: n }).eq('id', d.id)); await afficher(); message('C\'est supprimé', pl(n, 'vidéo') + (n > 1 ? ' effacées.' : ' effacée.'));
+    } catch (x) { console.error(x); message('Suppression pas terminée', 'Vérifie internet, puis valide de nouveau pour finir.'); }
+  };
+}
+async function toutSupprimer() {
+  const d = { tout: true, limite: new Date().toISOString() };
+  try { const q = S.cams.length ? await aEffacer(d, 'id', { count: 'exact', head: true }) : { count: 0 }; ok(q); d.nb = q.count; } catch (e) { console.error(e); return message('Ça n\'a pas marché', 'Vérifie internet et réessaie.'); }
+  d.nb ? valider(d) : message('Rien à supprimer', 'Il n\'y a aucune vidéo à effacer.');
+}
 function panne(e) { console.error(e); app.innerHTML = '<div class="vide"><p>Les informations ne se chargent pas. Vérifie internet.</p><button class="mini jaune" id="re">Réessayer</button></div>'; $('re').onclick = demarrer; }
 
 async function charger() {
@@ -97,20 +118,24 @@ async function pause() {
   } catch (e) { console.error(e); return []; }
 }
 let tour = 0;
-async function afficher() { const t = ++tour; try { await charger(); S.pauses = await pause(); if (t !== tour) return; S.ecran === 'accueil' ? accueil() : S.ecran === 'recap' ? await recap(t) : await etab(t); } catch (e) { if (t === tour) panne(e); } }
+async function afficher() { const t = ++tour; try { await charger(); S.pauses = await pause(); S.dem = S.ecran === 'accueil' ? await demandes() : []; if (t !== tour) return; S.ecran === 'accueil' ? accueil() : S.ecran === 'recap' ? await recap(t) : await etab(t); } catch (e) { if (t === tour) panne(e); } }
 
 function accueil() {
   entete('Surveillance', tout() ? 'Tous les restaurants' : 'Les caisses de tes restaurants');
   const total = Object.values(S.nb).reduce((a, b) => a + b, 0), on = S.cams.filter(marche).length;
   const camsDe = r => S.cams.filter(c => c.restaurant_id === r.id), tri = [...S.restos].sort((a, b) => camsDe(b).length - camsDe(a).length);
   app.innerHTML = `${S.sup ? `<div class="chips" role="group" aria-label="Vue" style="margin-bottom:14px">${[['super', 'Super admin'], ['admin', 'Admin']].map(([k, n]) => `<button class="chip" data-vue="${k}" aria-pressed="${S.vue === k}">${n}</button>`).join('')}</div>` : ''}<button class="carte resume" id="r"><span class="grand">${total}</span><span class="pousse"><b>${total ? 'À regarder ce soir' : 'Rien à signaler'}</b>${total > 1 ? 'soupçons' : 'soupçon'} de vol depuis 6 h</span></button>
+    ${(S.dem || []).map((d, i) => `<div class="carte" style="margin-top:14px"><b>Suppression à valider</b><span>${esc(nomR(S.restos.find(r => r.id === d.restaurant_id)))} : ${pl(d.nb, 'vidéo')} de plus de 2 jours.</span><br><span class="gris">Administrateurs prévenus le ${quand(d.prevenu_le)}</span><div class="rang"><button class="mini rouge" data-d="${i}">Valider la suppression</button></div></div>`).join('')}
     ${(S.pauses || []).map(p => `<a class="btn" style="margin-top:14px" href="poste.html?r=${S.cams.find(c => c.cle === p.cle).restaurant_id}#${esc(p.cle)}">Reprendre l'analyse à ${Math.floor(100 * p.t / p.D)} %<br><span style="font-size:15px;font-weight:600">${esc(p.nom)}, ${esc(p.ou)}</span></a>`).join('')}
     <p class="rec ${on ? 'on' : ''}" style="margin:14px 0 0">${S.cams.length ? (on ? pl(on, 'caméra') + ' en marche sur ' + S.cams.length : 'Aucune caméra en marche') : 'Aucune caméra installée'}</p>
     <h2>Choisis l'établissement</h2>${tri.length ? '' : '<div class="vide"><p>Tu n\'es administrateur d\'aucun restaurant.</p></div>'}<div class="grille">${tri.map(r => { const c = camsDe(r), n = c.reduce((a, x) => a + (S.nb[x.id] || 0), 0), m = c.filter(marche).length;
       return `<button class="carte" data-r="${r.id}" ${ferme(r) ? 'disabled style="opacity:.6"' : ''}><span class="ico">${CAM}</span><span class="pousse"><b>${esc(r.nom)}</b><span class="gris">${esc(r.ville)}</span><br>${r.surv_bloque || ferme(r) ? `<b style="color:var(--rouge);font-size:16px">Bloqué</b>` : ''}${ferme(r) ? '<span class="gris">Contacte le responsable.</span>' : c.length ? `<span class="rec ${m ? 'on' : ''}">${m ? m + ' en marche sur ' + c.length : pl(c.length, 'caméra') + ' à l\'arrêt'}</span>` : '<span class="gris">Ajouter une caméra</span>'}</span>${n ? `<span class="pastille" aria-label="${pl(n, 'extrait')}">${n}</span>` : ''}</button>`; }).join('')}</div>
+    ${tout() && S.cams.length ? '<h2>Stockage</h2><p>Efface toutes les vidéos de tous les restaurants, sauf celles qui sont gardées.</p><button class="mini rouge" id="ts">Tout supprimer</button>' : ''}
     <h2>Avant de filmer</h2><p>Préviens chaque employé par écrit et mets une affiche visible. Vise surtout la caisse, pas le visage. Un extrait n'est pas une preuve : compare toujours avec la caisse et le monnayeur.</p>
-    <p class="gris">${S.sup ? 'Quand tu ouvres ce site, les' : 'Les'} extraits de plus de 30 jours se suppriment, sauf ceux qui sont gardés. <a href="https://cnil.fr/fr/la-videosurveillance-videoprotection-au-travail" style="color:inherit">Règles de la CNIL</a></p>`;
+    <p class="gris">Les vidéos de plus de 2 jours sont supprimées après validation du responsable, sauf celles qui sont gardées. <a href="https://cnil.fr/fr/la-videosurveillance-videoprotection-au-travail" style="color:inherit">Règles de la CNIL</a></p>`;
   app.querySelectorAll('[data-vue]').forEach(b => b.onclick = () => { S.vue = b.dataset.vue; try { localStorage.setItem('surv_vue', S.vue); } catch {} afficher(); });
+  app.querySelectorAll('[data-d]').forEach(b => b.onclick = () => valider(S.dem[b.dataset.d]));
+  if ($('ts')) $('ts').onclick = toutSupprimer;
   $('r').onclick = () => { S.jour = service(); aller('recap'); };
   app.querySelectorAll('[data-r]').forEach(b => b.onclick = () => { S.jour = service(); aller('etab', b.dataset.r); });
 }
@@ -125,7 +150,7 @@ async function extraits(cams) {
   return l;
 }
 const blocJour = () => `<div style="max-width:240px"><label for="jour">Journée</label><input type="date" id="jour" value="${S.jour}" max="${service()}"></div>`;
-// Seuls les vrais soupçons (et les extraits gardés) s'affichent ; les gestes douteux restent en base 30 jours
+// Seuls les vrais soupçons (et les extraits gardés) s'affichent ; les gestes douteux restent en base jusqu'à la suppression validée
 const soupcon = x => x.sur || x.garde;
 function blocExtraits(l, resto) {
   const n = l.filter(x => !x.range && soupcon(x)).length;
